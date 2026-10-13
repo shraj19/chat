@@ -1,9 +1,10 @@
+import { type ReactNode } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { Navigate } from "react-router-dom";
 import LoadingSpinner from "./LoadingSpinner";
 
 interface ProtectedRouteProps {
-    children: React.ReactNode;
+    children: ReactNode;
 }
 
 function ProtectedRoute({ children }: ProtectedRouteProps) {

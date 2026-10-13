@@ -1,14 +1,24 @@
-import { useNavigate, Link } from "react-router-dom";
-import { useState, type ChangeEvent } from "react";
+import { useNavigate, Link, Navigate } from "react-router-dom";
+import { useState, type ChangeEvent, type SyntheticEvent } from "react";
 import Footer from "@/components/Footer";
 import { loginSchema } from "@/lib/schemas";
 import type { LoginSchemaType } from "@/lib/schemas";
 import { useAuth } from "@/context/AuthContext";
-import axios from "axios";
+import { getErrorMessage } from "@/lib/errorHandler";
+import PasswordInput from "@/components/PasswordInput";
+import LoadingSpinner from "@/components/LoadingSpinner";
 
 function LoginPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, user, isLoading: authLoading } = useAuth();
+
+  // Redirect if already logged in
+  if (authLoading) {
+    return <LoadingSpinner message="Loading..." />;
+  }
+  if (user) {
+    return <Navigate to="/chat" replace />;
+  }
 
   const [formData, setFormData] = useState<LoginSchemaType>({
     username: "",
@@ -23,7 +33,7 @@ function LoginPage() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     const result = loginSchema.safeParse(formData);
@@ -43,13 +53,9 @@ function LoginPage() {
 
     try {
       await login(formData.username, formData.password);
-      navigate("/chat"); // Redirect to chat after successful login
+      navigate("/chat");
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.data?.error) {
-        setErrors({ form: err.response.data.error });
-      } else {
-        setErrors({ form: "Login failed. Please check your credentials." });
-      }
+      setErrors({ form: getErrorMessage(err, "Login failed. Please try again.") });
     } finally {
       setIsLoading(false);
     }
@@ -58,8 +64,10 @@ function LoginPage() {
   return (
     <div className="min-h-screen bg-gray-900 text-white flex flex-col">
       {/* Header with logo */}
-      <header className="p-4">
-        <Link to="/" className="text-xl font-bold hover:text-gray-300">Relay</Link>
+      <header className="p-4 sticky top-0 bg-gray-900 z-10">
+        <Link to="/" className="text-xl font-bold hover:text-gray-300">
+          Relay
+        </Link>
       </header>
 
       <main className="flex-1 flex items-center justify-center">
@@ -98,27 +106,28 @@ function LoginPage() {
                 disabled={isLoading}
                 className="w-full p-3 rounded bg-gray-700 disabled:opacity-50"
               />
-              {errors.username && <p className="text-red-400 text-sm mt-1">{errors.username}</p>}
+              {errors.username && (
+                <p className="text-red-400 text-sm mt-1">{errors.username}</p>
+              )}
             </div>
 
-            <div>
-              <input
-                name="password"
-                type="password"
-                placeholder="Password"
-                value={formData.password}
-                onChange={handleChange}
-                disabled={isLoading}
-                className="w-full p-3 rounded bg-gray-700 disabled:opacity-50"
-              />
-              {errors.password && <p className="text-red-400 text-sm mt-1">{errors.password}</p>}
-            </div>
+            <PasswordInput
+              name="password"
+              placeholder="Password"
+              value={formData.password}
+              onChangeHandler={handleChange}
+              disabled={isLoading}
+              error={errors.password}
+            />
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-blue-500 hover:bg-blue-600 p-3 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-blue-500 hover:bg-blue-600 p-3 rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
+              {isLoading && (
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              )}
               {isLoading ? "Signing in..." : "Sign In"}
             </button>
           </form>

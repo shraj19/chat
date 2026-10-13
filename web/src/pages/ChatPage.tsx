@@ -1,5 +1,5 @@
 import { useAuth } from "@/context/AuthContext";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 
 function ChatPage() {
   const { user, logout } = useAuth();
@@ -12,8 +12,8 @@ function ChatPage() {
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
-      <header className="flex justify-between items-center p-4 bg-gray-800">
-        <h1 className="text-xl font-bold">Relay</h1>
+      <header className="flex justify-between items-center p-4 bg-gray-800 sticky top-0 z-10">
+        <Link to="/" className="text-xl font-bold hover:text-gray-300">Relay</Link>
         <div className="flex items-center gap-4">
           <span className="text-gray-400">Welcome, {user?.username}</span>
           <button
