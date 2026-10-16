@@ -1,6 +1,7 @@
 package user
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
 	"chat-v2/internal/domain/ent"
@@ -19,12 +22,21 @@ import (
 )
 
 type Handler struct {
-	repo *Repository
-	jwt  *auth.JWTMaker
+	userStore  UserStore
+	tokenMaker auth.TokenMaker
 }
 
-func NewHandler(repo *Repository, jwt *auth.JWTMaker) *Handler {
-	return &Handler{repo: repo, jwt: jwt}
+// UserStore defines the data access methods needed by the user handler.
+// Defined here (consumer-side) per Go idiom — the concrete Repository implements it implicitly.
+type UserStore interface {
+	Create(ctx context.Context, username, passwordHash, email string) (*ent.User, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*ent.User, error)
+	GetByUsername(ctx context.Context, username string) (*ent.User, error)
+	Search(ctx context.Context, query string, limit int) ([]*ent.User, error)
+}
+
+func NewHandler(userStore UserStore, tokenMaker auth.TokenMaker) *Handler {
+	return &Handler{userStore: userStore, tokenMaker: tokenMaker}
 }
 
 type SignUpRequest struct {
@@ -67,7 +79,7 @@ func (h *Handler) SignUp() http.Handler {
 			return
 		}
 
-		user, err := h.repo.Create(r.Context(), req.Username, hashedPassword, req.Email)
+		user, err := h.userStore.Create(r.Context(), req.Username, hashedPassword, req.Email)
 		if err != nil {
 			if errors.Is(err, ErrUserExists) {
 				httpx.WriteError(w, http.StatusConflict, "Username or email already exists")
@@ -113,7 +125,7 @@ func (h *Handler) Login() http.Handler {
 			return
 		}
 
-		user, err := h.repo.GetByUsername(r.Context(), req.Username)
+		user, err := h.userStore.GetByUsername(r.Context(), req.Username)
 		if err != nil {
 			httpx.WriteError(w, http.StatusUnauthorized, "Invalid username or password")
 			return
@@ -125,7 +137,7 @@ func (h *Handler) Login() http.Handler {
 		}
 
 		now := time.Now()
-		token, err := h.jwt.CreateToken(user.ID, 24*time.Hour)
+		token, err := h.tokenMaker.CreateToken(user.ID, 24*time.Hour)
 		if err != nil {
 			logger.Error("Failed to create token",
 				"error", err,
@@ -191,7 +203,7 @@ func (h *Handler) Me() http.Handler {
 			return
 		}
 
-		user, err := h.repo.GetByID(r.Context(), userID)
+		user, err := h.userStore.GetByID(r.Context(), userID)
 		if err != nil {
 			if ent.IsNotFound(err) {
 				httpx.WriteError(w, http.StatusNotFound, "User not found")
@@ -246,7 +258,7 @@ func (h *Handler) Search() http.Handler {
 			}
 		}
 
-		users, err := h.repo.Search(r.Context(), q, limit)
+		users, err := h.userStore.Search(r.Context(), q, limit)
 		if err != nil {
 			logger.Error("Failed to search users",
 				"error", err,

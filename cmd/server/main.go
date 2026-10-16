@@ -107,13 +107,17 @@ func main() {
 	}
 
 	// Init services
-	msgService := message.NewService(msgRepo, convRepo, participantCache, publisher, redisClient)
+	var dedup message.DedupChecker
+	if redisClient != nil {
+		dedup = redis.NewDedupChecker(redisClient)
+	}
+	msgService := message.NewService(msgRepo, participantCache, publisher, dedup)
 	cachedMsgService := message.NewCachedService(msgService, msgCache)
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
 	convHandler := conversation.NewHandler(convRepo, userRepo, presenceStore, participantCache)
-	msgHandler := message.NewHandler(msgRepo, convRepo, msgCache, participantCache)
+	msgHandler := message.NewHandler(msgRepo, participantCache, msgCache)
 	wsHandler := realtime.NewHandler(hub, convRepo, participantCache, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
 	// Setup routes

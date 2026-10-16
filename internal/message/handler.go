@@ -1,6 +1,7 @@
 package message
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -8,30 +9,36 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
-	"chat-v2/internal/conversation"
 	"chat-v2/internal/middleware"
 	"chat-v2/internal/pkg/httpx"
 	"chat-v2/internal/pkg/logger"
 )
 
 type Handler struct {
-	repo             *Repository
-	convRepo         *conversation.Repository
+	msgLister        MessageLister
+	participantCache ParticipantChecker
 	msgCache         MsgCache
-	participantCache *conversation.ParticipantCache
+}
+
+// MessageLister provides message listing capability.
+type MessageLister interface {
+	List(ctx context.Context, conversationID uuid.UUID, before *Cursor, limit int) (*ListResponse, error)
+}
+
+// ParticipantChecker checks if a user is a participant in a conversation.
+type ParticipantChecker interface {
+	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
 }
 
 func NewHandler(
-	repo *Repository,
-	convRepo *conversation.Repository,
+	msgLister MessageLister,
+	participantCache ParticipantChecker,
 	msgCache MsgCache,
-	participantCache *conversation.ParticipantCache,
 ) *Handler {
 	return &Handler{
-		repo:             repo,
-		convRepo:         convRepo,
-		msgCache:         msgCache,
+		msgLister:        msgLister,
 		participantCache: participantCache,
+		msgCache:         msgCache,
 	}
 }
 
@@ -90,7 +97,7 @@ func (h *Handler) List() http.Handler {
 			}
 		}
 
-		resp, err := h.repo.List(r.Context(), convID, before, limit)
+		resp, err := h.msgLister.List(r.Context(), convID, before, limit)
 		if err != nil {
 			logger.Error("Failed to list messages",
 				"error", err,

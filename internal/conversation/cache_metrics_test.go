@@ -29,8 +29,8 @@ func newTestRedis(t *testing.T) (*goredis.Client, *miniredis.Miniredis) {
 
 // TestParticipantCache_MetricsHit verifies the cache-HIT path increments
 // CacheHitsTotal (and not CacheMissesTotal). The HIT path never touches the DB,
-// so a nil repo is safe here — and if the code ever wrongly fell through to the
-// DB, the nil repo would panic and fail the test loudly.
+// so a nil store is safe here — and if the code ever wrongly fell through to the
+// DB, the nil store would panic and fail the test loudly.
 //
 // Metrics are global collectors, so we assert on the DELTA (after-before) to be
 // independent of other tests.
@@ -46,7 +46,7 @@ func TestParticipantCache_MetricsHit(t *testing.T) {
 		t.Fatalf("seed SAdd failed: %v", err)
 	}
 
-	c := &ParticipantCache{redis: rdb, repo: nil}
+	c := &ParticipantCache{redis: rdb, participantStore: nil}
 
 	hit := metrics.CacheHitsTotal.WithLabelValues("participant")
 	miss := metrics.CacheMissesTotal.WithLabelValues("participant")
@@ -71,8 +71,8 @@ func TestParticipantCache_MetricsHit(t *testing.T) {
 
 // TestParticipantCache_MetricsMiss verifies the cache-MISS path increments
 // CacheMissesTotal. In the current implementation the miss counter is
-// incremented BEFORE the DB fallback (repo.IsParticipant) is called. Because
-// building a real repo requires a live DB, we use a nil repo and recover from
+// incremented BEFORE the DB fallback (store.IsParticipant) is called. Because
+// building a real store requires a live DB, we use a nil store and recover from
 // the resulting panic — the assertion is that the miss counter moved by the
 // time the fallback is attempted.
 func TestParticipantCache_MetricsMiss(t *testing.T) {
@@ -83,13 +83,13 @@ func TestParticipantCache_MetricsMiss(t *testing.T) {
 	convID := uuid.New()
 	userID := uuid.New()
 
-	c := &ParticipantCache{redis: rdb, repo: nil}
+	c := &ParticipantCache{redis: rdb, participantStore: nil}
 
 	miss := metrics.CacheMissesTotal.WithLabelValues("participant")
 	missBefore := testutil.ToFloat64(miss)
 
 	func() {
-		// repo is nil → DB fallback panics; recover so we can assert the
+		// store is nil → DB fallback panics; recover so we can assert the
 		// counter that was incremented just before the fallback.
 		defer func() { _ = recover() }()
 		_, _ = c.IsParticipant(ctx, convID, userID)

@@ -16,16 +16,22 @@ import (
 
 const participantCacheTTL = 1 * time.Hour
 
+// ParticipantStore provides participant data from the database.
+type ParticipantStore interface {
+	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
+	GetParticipants(ctx context.Context, conversationID uuid.UUID) ([]uuid.UUID, error)
+}
+
 // ParticipantCache is a cache for conversation participants using Redis.
 type ParticipantCache struct {
-	redis         *goredis.Client
-	repo          *Repository
-	populateGroup singleflight.Group // prevents concurrent populate storms
+	redis            *goredis.Client
+	participantStore ParticipantStore
+	populateGroup    singleflight.Group // prevents concurrent populate storms
 }
 
 // NewParticipantCache returns a new ParticipantCache.
-func NewParticipantCache(redis *goredis.Client, repo *Repository) *ParticipantCache {
-	return &ParticipantCache{redis: redis, repo: repo}
+func NewParticipantCache(redis *goredis.Client, participantStore ParticipantStore) *ParticipantCache {
+	return &ParticipantCache{redis: redis, participantStore: participantStore}
 }
 
 func participantKey(convID uuid.UUID) string {
@@ -37,7 +43,7 @@ func (c *ParticipantCache) IsParticipant(ctx context.Context, conversationID, us
 	start := time.Now()
 
 	if c.redis == nil {
-		return c.repo.IsParticipant(ctx, conversationID, userID)
+		return c.participantStore.IsParticipant(ctx, conversationID, userID)
 	}
 
 	key := participantKey(conversationID)
@@ -51,7 +57,7 @@ func (c *ParticipantCache) IsParticipant(ctx context.Context, conversationID, us
 		metrics.CacheErrorsTotal.WithLabelValues("participant", "check").Inc()
 
 		// fallback to DB query
-		return c.repo.IsParticipant(ctx, conversationID, userID)
+		return c.participantStore.IsParticipant(ctx, conversationID, userID)
 	}
 
 	if exists > 0 {
@@ -62,7 +68,7 @@ func (c *ParticipantCache) IsParticipant(ctx context.Context, conversationID, us
 			metrics.CacheErrorsTotal.WithLabelValues("participant", "check").Inc()
 
 			// fallback to DB query
-			return c.repo.IsParticipant(ctx, conversationID, userID)
+			return c.participantStore.IsParticipant(ctx, conversationID, userID)
 		}
 
 		// clean hit
@@ -77,7 +83,7 @@ func (c *ParticipantCache) IsParticipant(ctx context.Context, conversationID, us
 	metrics.CacheOperationsDuration.WithLabelValues("participant", "check").Observe(time.Since(start).Seconds())
 
 	// fallback to DB query
-	isMember, err := c.repo.IsParticipant(ctx, conversationID, userID)
+	isMember, err := c.participantStore.IsParticipant(ctx, conversationID, userID)
 	if err != nil {
 		return false, err
 	}
@@ -109,7 +115,7 @@ func (c *ParticipantCache) populateIfMissing(conversationID uuid.UUID) {
 			return nil, nil
 		}
 
-		members, err := c.repo.GetParticipants(ctx, conversationID)
+		members, err := c.participantStore.GetParticipants(ctx, conversationID)
 		if err != nil || len(members) == 0 {
 			return nil, err
 		}

@@ -2,6 +2,7 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,29 +12,59 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/middleware"
 	"chat-v2/internal/pkg/httpx"
 	"chat-v2/internal/pkg/logger"
 	"chat-v2/internal/storage/redis"
-	"chat-v2/internal/user"
 )
 
 // Handler handles HTTP requests related to conversations.
 type Handler struct {
-	repo             *Repository
-	userRepo         *user.Repository
-	presence         *redis.PresenceStore
-	participantCache *ParticipantCache
+	conversationStore ConversationStore
+	userGetter        UserGetter
+	presenceTracker   PresenceTracker
+	participantCache  ParticipantCacheWriter
+}
+
+// ConversationStore defines the data access methods needed by the conversation handler.
+type ConversationStore interface {
+	GetByID(ctx context.Context, id uuid.UUID) (*ent.Conversation, error)
+	GetByCanonicalName(ctx context.Context, canonicalName string) (*ent.Conversation, error)
+	GetByUserIDWithDisplay(ctx context.Context, userID uuid.UUID) ([]*ConversationWithDisplay, error)
+	CreateWithParticipants(ctx context.Context, convType, title, displayName, canonicalName string, usernames []string) (*ent.Conversation, error)
+	AddParticipant(ctx context.Context, conversationID, userID uuid.UUID) error
+	RemoveParticipant(ctx context.Context, conversationID, userID uuid.UUID) error
+	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
+	GetParticipants(ctx context.Context, conversationID uuid.UUID) ([]uuid.UUID, error)
+	GetFriends(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
+}
+
+// UserGetter provides user lookup by ID.
+type UserGetter interface {
+	GetByID(ctx context.Context, id uuid.UUID) (*ent.User, error)
+}
+
+// PresenceTracker tracks user online/offline status.
+type PresenceTracker interface {
+	GetBulk(ctx context.Context, userIDs []uuid.UUID) (redis.PresenceInfo, error)
+}
+
+// ParticipantCacheWriter provides cached participant management.
+type ParticipantCacheWriter interface {
+	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
+	Add(ctx context.Context, conversationID, userID uuid.UUID)
+	Remove(ctx context.Context, conversationID, userID uuid.UUID)
 }
 
 // NewHandler creates a new Handler for conversation-related HTTP requests.
-func NewHandler(repo *Repository, userRepo *user.Repository, presence *redis.PresenceStore, participantCache *ParticipantCache) *Handler {
+func NewHandler(conversationStore ConversationStore, userGetter UserGetter, presenceTracker PresenceTracker, participantCache ParticipantCacheWriter) *Handler {
 	return &Handler{
-		repo:             repo,
-		userRepo:         userRepo,
-		presence:         presence,
-		participantCache: participantCache,
+		conversationStore: conversationStore,
+		userGetter:        userGetter,
+		presenceTracker:   presenceTracker,
+		participantCache:  participantCache,
 	}
 }
 
@@ -72,7 +103,7 @@ func (h *Handler) Create() http.Handler {
 			return
 		}
 
-		currentUser, err := h.userRepo.GetByID(r.Context(), userID)
+		currentUser, err := h.userGetter.GetByID(r.Context(), userID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "Failed to get user")
 			return
@@ -127,17 +158,17 @@ func (h *Handler) Create() http.Handler {
 			}
 
 			// Check if exists
-			if existing, err := h.repo.GetByCanonicalName(r.Context(), canonicalName); err == nil && existing != nil {
+			if existing, err := h.conversationStore.GetByCanonicalName(r.Context(), canonicalName); err == nil && existing != nil {
 				httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": existing, "created": false})
 				return
 			}
 		}
 
-		conv, err := h.repo.CreateWithParticipants(r.Context(), req.Type, req.Title, displayName, canonicalName, usernameOrder)
+		conv, err := h.conversationStore.CreateWithParticipants(r.Context(), req.Type, req.Title, displayName, canonicalName, usernameOrder)
 		if err != nil {
 			// Handle the case where the conversation already exists due to a race
 			if errors.Is(err, ErrConversationExists) && canonicalName != "" {
-				if existing, _ := h.repo.GetByCanonicalName(r.Context(), canonicalName); existing != nil {
+				if existing, _ := h.conversationStore.GetByCanonicalName(r.Context(), canonicalName); existing != nil {
 					// Return the existing conversation instead of creating a new one
 					// Return 200 Ok with the existing conversation
 					httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": existing, "created": false})
@@ -172,7 +203,7 @@ func (h *Handler) List() http.Handler {
 			return
 		}
 
-		convs, err := h.repo.GetByUserIDWithDisplay(r.Context(), userID)
+		convs, err := h.conversationStore.GetByUserIDWithDisplay(r.Context(), userID)
 		if err != nil {
 			logger.Error("Failed to list conversations",
 				"error", err,
@@ -207,7 +238,7 @@ func (h *Handler) Join() http.Handler {
 			return
 		}
 
-		conv, err := h.repo.GetByID(r.Context(), convID)
+		conv, err := h.conversationStore.GetByID(r.Context(), convID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusNotFound, "Conversation not found")
 			return
@@ -218,7 +249,7 @@ func (h *Handler) Join() http.Handler {
 			return
 		}
 
-		if err := h.repo.AddParticipant(r.Context(), convID, userID); err != nil {
+		if err := h.conversationStore.AddParticipant(r.Context(), convID, userID); err != nil {
 			logger.Error("Failed to join conversation",
 				"error", err,
 				"request_id", middleware.GetRequestID(r.Context()),
@@ -229,9 +260,7 @@ func (h *Handler) Join() http.Handler {
 			return
 		}
 
-		if h.participantCache != nil {
-			h.participantCache.Add(r.Context(), convID, userID)
-		}
+		h.participantCache.Add(r.Context(), convID, userID)
 
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Joined conversation"})
 	})
@@ -257,7 +286,7 @@ func (h *Handler) Leave() http.Handler {
 			return
 		}
 
-		conv, err := h.repo.GetByID(r.Context(), convID)
+		conv, err := h.conversationStore.GetByID(r.Context(), convID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusNotFound, "Conversation not found")
 			return
@@ -268,7 +297,7 @@ func (h *Handler) Leave() http.Handler {
 			return
 		}
 
-		if err := h.repo.RemoveParticipant(r.Context(), convID, userID); err != nil {
+		if err := h.conversationStore.RemoveParticipant(r.Context(), convID, userID); err != nil {
 			logger.Error("Failed to leave conversation",
 				"error", err,
 				"request_id", middleware.GetRequestID(r.Context()),
@@ -279,9 +308,7 @@ func (h *Handler) Leave() http.Handler {
 			return
 		}
 
-		if h.participantCache != nil {
-			h.participantCache.Remove(r.Context(), convID, userID)
-		}
+		h.participantCache.Remove(r.Context(), convID, userID)
 
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Left conversation"})
 	})
@@ -307,7 +334,7 @@ func (h *Handler) Members() http.Handler {
 			return
 		}
 
-		isParticipant, err := h.repo.IsParticipant(r.Context(), convID, userID)
+		isParticipant, err := h.conversationStore.IsParticipant(r.Context(), convID, userID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "Failed to check membership")
 			return
@@ -317,7 +344,7 @@ func (h *Handler) Members() http.Handler {
 			return
 		}
 
-		participants, err := h.repo.GetParticipants(r.Context(), convID)
+		participants, err := h.conversationStore.GetParticipants(r.Context(), convID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "Failed to get participants")
 			return
@@ -341,13 +368,13 @@ func (h *Handler) Presence() http.Handler {
 			return
 		}
 
-		friends, err := h.repo.GetFriends(r.Context(), userID)
+		friends, err := h.conversationStore.GetFriends(r.Context(), userID)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "Failed to get friends")
 			return
 		}
 
-		presenceInfo, err := h.presence.GetBulk(r.Context(), friends)
+		presenceInfo, err := h.presenceTracker.GetBulk(r.Context(), friends)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "Failed to get presence")
 			return

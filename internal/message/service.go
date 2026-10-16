@@ -3,14 +3,12 @@ package message
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	goredis "github.com/redis/go-redis/v9"
 
-	"chat-v2/internal/conversation"
+	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/pkg/logger"
 )
 
@@ -20,14 +18,21 @@ var (
 	ErrDuplicateMessage = errors.New("duplicate message")
 )
 
-const dedupTTL = 5 * time.Minute
-
 type Service struct {
-	repo             *Repository
-	participantCache *conversation.ParticipantCache
-	convRepo         *conversation.Repository
+	msgCreator       MessageCreator
+	participantCache ParticipantChecker
 	publisher        EventPublisher
-	redis            *goredis.Client
+	dedup            DedupChecker
+}
+
+// MessageCreator creates messages.
+type MessageCreator interface {
+	Create(ctx context.Context, conversationID, senderID uuid.UUID, content string) (*ent.Message, error)
+}
+
+// DedupChecker handles message deduplication.
+type DedupChecker interface {
+	IsDuplicate(ctx context.Context, clientID string) (bool, error)
 }
 
 type EventPublisher interface {
@@ -44,13 +49,12 @@ type OutMessage struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-func NewService(repo *Repository, convRepo *conversation.Repository, participantCache *conversation.ParticipantCache, publisher EventPublisher, redis *goredis.Client) *Service {
+func NewService(msgCreator MessageCreator, participantCache ParticipantChecker, publisher EventPublisher, dedup DedupChecker) *Service {
 	return &Service{
-		repo:             repo,
-		convRepo:         convRepo,
+		msgCreator:       msgCreator,
 		participantCache: participantCache,
 		publisher:        publisher,
-		redis:            redis,
+		dedup:            dedup,
 	}
 }
 
@@ -60,24 +64,17 @@ func (s *Service) Create(ctx context.Context, userID, conversationID uuid.UUID, 
 	}
 
 	// Idempotency check
-	if clientID != "" && s.redis != nil {
-		dedupKey := fmt.Sprintf("dedup:msg:%s", clientID)
-		set, err := s.redis.SetNX(ctx, dedupKey, "1", dedupTTL).Result()
+	if clientID != "" && s.dedup != nil {
+		isDup, err := s.dedup.IsDuplicate(ctx, clientID)
 		if err != nil {
-			logger.Warn("Redis dedup check failed", "error", err)
-		} else if !set {
+			logger.Warn("Dedup check failed", "error", err)
+		} else if isDup {
 			return nil, ErrDuplicateMessage
 		}
 	}
 
 	// Participant check
-	var isParticipant bool
-	var err error
-	if s.participantCache != nil {
-		isParticipant, err = s.participantCache.IsParticipant(ctx, conversationID, userID)
-	} else {
-		isParticipant, err = s.convRepo.IsParticipant(ctx, conversationID, userID)
-	}
+	isParticipant, err := s.participantCache.IsParticipant(ctx, conversationID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +82,7 @@ func (s *Service) Create(ctx context.Context, userID, conversationID uuid.UUID, 
 		return nil, ErrNotParticipant
 	}
 
-	msg, err := s.repo.Create(ctx, conversationID, userID, content)
+	msg, err := s.msgCreator.Create(ctx, conversationID, userID, content)
 	if err != nil {
 		return nil, err
 	}
