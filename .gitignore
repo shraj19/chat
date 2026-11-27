@@ -12,4 +12,8 @@ coverage.out
 .vscode/
 .idea/
 .DS_Store
-docs/
+
+# Personal notes and work logs (local only)
+docs/chat_notes.md
+docs/work_log.md
+docs/changelog.md
