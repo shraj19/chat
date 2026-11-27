@@ -5,6 +5,11 @@ package ent
 import (
 	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/conversationparticipant"
+	"chat-v2/internal/domain/ent/directconversation"
+	"chat-v2/internal/domain/ent/friendrequest"
+	"chat-v2/internal/domain/ent/group"
+	"chat-v2/internal/domain/ent/groupjoinrequest"
+	"chat-v2/internal/domain/ent/groupmember"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/schema"
 	"chat-v2/internal/domain/ent/user"
@@ -37,6 +42,90 @@ func init() {
 	conversationparticipantDescID := conversationparticipantFields[0].Descriptor()
 	// conversationparticipant.DefaultID holds the default value on creation for the id field.
 	conversationparticipant.DefaultID = conversationparticipantDescID.Default.(func() uuid.UUID)
+	directconversationFields := schema.DirectConversation{}.Fields()
+	_ = directconversationFields
+	// directconversationDescConvertedToDm is the schema descriptor for converted_to_dm field.
+	directconversationDescConvertedToDm := directconversationFields[6].Descriptor()
+	// directconversation.DefaultConvertedToDm holds the default value on creation for the converted_to_dm field.
+	directconversation.DefaultConvertedToDm = directconversationDescConvertedToDm.Default.(bool)
+	// directconversationDescCreatedAt is the schema descriptor for created_at field.
+	directconversationDescCreatedAt := directconversationFields[11].Descriptor()
+	// directconversation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	directconversation.DefaultCreatedAt = directconversationDescCreatedAt.Default.(func() time.Time)
+	// directconversationDescID is the schema descriptor for id field.
+	directconversationDescID := directconversationFields[0].Descriptor()
+	// directconversation.DefaultID holds the default value on creation for the id field.
+	directconversation.DefaultID = directconversationDescID.Default.(func() uuid.UUID)
+	friendrequestFields := schema.FriendRequest{}.Fields()
+	_ = friendrequestFields
+	// friendrequestDescCreatedAt is the schema descriptor for created_at field.
+	friendrequestDescCreatedAt := friendrequestFields[6].Descriptor()
+	// friendrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	friendrequest.DefaultCreatedAt = friendrequestDescCreatedAt.Default.(func() time.Time)
+	// friendrequestDescID is the schema descriptor for id field.
+	friendrequestDescID := friendrequestFields[0].Descriptor()
+	// friendrequest.DefaultID holds the default value on creation for the id field.
+	friendrequest.DefaultID = friendrequestDescID.Default.(func() uuid.UUID)
+	groupFields := schema.Group{}.Fields()
+	_ = groupFields
+	// groupDescName is the schema descriptor for name field.
+	groupDescName := groupFields[1].Descriptor()
+	// group.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	group.NameValidator = func() func(string) error {
+		validators := groupDescName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(name string) error {
+			for _, fn := range fns {
+				if err := fn(name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// groupDescDescription is the schema descriptor for description field.
+	groupDescDescription := groupFields[2].Descriptor()
+	// group.DescriptionValidator is a validator for the "description" field. It is called by the builders before save.
+	group.DescriptionValidator = groupDescDescription.Validators[0].(func(string) error)
+	// groupDescMemberCount is the schema descriptor for member_count field.
+	groupDescMemberCount := groupFields[9].Descriptor()
+	// group.DefaultMemberCount holds the default value on creation for the member_count field.
+	group.DefaultMemberCount = groupDescMemberCount.Default.(int)
+	// groupDescCreatedAt is the schema descriptor for created_at field.
+	groupDescCreatedAt := groupFields[10].Descriptor()
+	// group.DefaultCreatedAt holds the default value on creation for the created_at field.
+	group.DefaultCreatedAt = groupDescCreatedAt.Default.(func() time.Time)
+	// groupDescID is the schema descriptor for id field.
+	groupDescID := groupFields[0].Descriptor()
+	// group.DefaultID holds the default value on creation for the id field.
+	group.DefaultID = groupDescID.Default.(func() uuid.UUID)
+	groupjoinrequestFields := schema.GroupJoinRequest{}.Fields()
+	_ = groupjoinrequestFields
+	// groupjoinrequestDescMessage is the schema descriptor for message field.
+	groupjoinrequestDescMessage := groupjoinrequestFields[4].Descriptor()
+	// groupjoinrequest.MessageValidator is a validator for the "message" field. It is called by the builders before save.
+	groupjoinrequest.MessageValidator = groupjoinrequestDescMessage.Validators[0].(func(string) error)
+	// groupjoinrequestDescCreatedAt is the schema descriptor for created_at field.
+	groupjoinrequestDescCreatedAt := groupjoinrequestFields[7].Descriptor()
+	// groupjoinrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	groupjoinrequest.DefaultCreatedAt = groupjoinrequestDescCreatedAt.Default.(func() time.Time)
+	// groupjoinrequestDescID is the schema descriptor for id field.
+	groupjoinrequestDescID := groupjoinrequestFields[0].Descriptor()
+	// groupjoinrequest.DefaultID holds the default value on creation for the id field.
+	groupjoinrequest.DefaultID = groupjoinrequestDescID.Default.(func() uuid.UUID)
+	groupmemberFields := schema.GroupMember{}.Fields()
+	_ = groupmemberFields
+	// groupmemberDescJoinedAt is the schema descriptor for joined_at field.
+	groupmemberDescJoinedAt := groupmemberFields[4].Descriptor()
+	// groupmember.DefaultJoinedAt holds the default value on creation for the joined_at field.
+	groupmember.DefaultJoinedAt = groupmemberDescJoinedAt.Default.(func() time.Time)
+	// groupmemberDescID is the schema descriptor for id field.
+	groupmemberDescID := groupmemberFields[0].Descriptor()
+	// groupmember.DefaultID holds the default value on creation for the id field.
+	groupmember.DefaultID = groupmemberDescID.Default.(func() uuid.UUID)
 	messageFields := schema.Message{}.Fields()
 	_ = messageFields
 	// messageDescContent is the schema descriptor for content field.
@@ -79,8 +168,12 @@ func init() {
 	userDescEmail := userFields[3].Descriptor()
 	// user.EmailValidator is a validator for the "email" field. It is called by the builders before save.
 	user.EmailValidator = userDescEmail.Validators[0].(func(string) error)
+	// userDescBio is the schema descriptor for bio field.
+	userDescBio := userFields[4].Descriptor()
+	// user.BioValidator is a validator for the "bio" field. It is called by the builders before save.
+	user.BioValidator = userDescBio.Validators[0].(func(string) error)
 	// userDescCreatedAt is the schema descriptor for created_at field.
-	userDescCreatedAt := userFields[4].Descriptor()
+	userDescCreatedAt := userFields[8].Descriptor()
 	// user.DefaultCreatedAt holds the default value on creation for the created_at field.
 	user.DefaultCreatedAt = userDescCreatedAt.Default.(func() time.Time)
 	// userDescID is the schema descriptor for id field.

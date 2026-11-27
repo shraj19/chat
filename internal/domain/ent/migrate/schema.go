@@ -73,6 +73,252 @@ var (
 			},
 		},
 	}
+	// DirectConversationsColumns holds the columns for the "direct_conversations" table.
+	DirectConversationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "type", Type: field.TypeEnum, Enums: []string{"dm", "random", "interest"}, Default: "dm"},
+		{Name: "user1_alias", Type: field.TypeString, Nullable: true},
+		{Name: "user2_alias", Type: field.TypeString, Nullable: true},
+		{Name: "converted_to_dm", Type: field.TypeBool, Default: false},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_message_content", Type: field.TypeString, Nullable: true},
+		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_message_sender_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "user1_id", Type: field.TypeUUID},
+		{Name: "user2_id", Type: field.TypeUUID},
+	}
+	// DirectConversationsTable holds the schema information for the "direct_conversations" table.
+	DirectConversationsTable = &schema.Table{
+		Name:       "direct_conversations",
+		Columns:    DirectConversationsColumns,
+		PrimaryKey: []*schema.Column{DirectConversationsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "direct_conversations_users_dm_as_user1",
+				Columns:    []*schema.Column{DirectConversationsColumns[10]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "direct_conversations_users_dm_as_user2",
+				Columns:    []*schema.Column{DirectConversationsColumns[11]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "directconversation_user1_id_user2_id",
+				Unique:  true,
+				Columns: []*schema.Column{DirectConversationsColumns[10], DirectConversationsColumns[11]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "type = 'dm'",
+				},
+			},
+			{
+				Name:    "directconversation_user1_id",
+				Unique:  false,
+				Columns: []*schema.Column{DirectConversationsColumns[10]},
+			},
+			{
+				Name:    "directconversation_user2_id",
+				Unique:  false,
+				Columns: []*schema.Column{DirectConversationsColumns[11]},
+			},
+			{
+				Name:    "directconversation_last_message_at",
+				Unique:  false,
+				Columns: []*schema.Column{DirectConversationsColumns[7]},
+			},
+		},
+	}
+	// FriendRequestsColumns holds the columns for the "friend_requests" table.
+	FriendRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "accepted", "rejected"}, Default: "pending"},
+		{Name: "source", Type: field.TypeEnum, Enums: []string{"direct", "random", "interest", "group"}, Default: "direct"},
+		{Name: "source_conversation_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "responded_at", Type: field.TypeTime, Nullable: true},
+		{Name: "from_user_id", Type: field.TypeUUID},
+		{Name: "to_user_id", Type: field.TypeUUID},
+	}
+	// FriendRequestsTable holds the schema information for the "friend_requests" table.
+	FriendRequestsTable = &schema.Table{
+		Name:       "friend_requests",
+		Columns:    FriendRequestsColumns,
+		PrimaryKey: []*schema.Column{FriendRequestsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "friend_requests_users_sent_friend_requests",
+				Columns:    []*schema.Column{FriendRequestsColumns[6]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "friend_requests_users_received_friend_requests",
+				Columns:    []*schema.Column{FriendRequestsColumns[7]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "friendrequest_from_user_id_to_user_id",
+				Unique:  true,
+				Columns: []*schema.Column{FriendRequestsColumns[6], FriendRequestsColumns[7]},
+			},
+			{
+				Name:    "friendrequest_to_user_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{FriendRequestsColumns[7], FriendRequestsColumns[1]},
+			},
+			{
+				Name:    "friendrequest_from_user_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{FriendRequestsColumns[6], FriendRequestsColumns[1]},
+			},
+		},
+	}
+	// GroupsColumns holds the columns for the "groups" table.
+	GroupsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "name", Type: field.TypeString, Size: 100},
+		{Name: "description", Type: field.TypeString, Nullable: true, Size: 500},
+		{Name: "type", Type: field.TypeEnum, Enums: []string{"public", "private"}, Default: "public"},
+		{Name: "avatar_url", Type: field.TypeString, Nullable: true},
+		{Name: "last_message_content", Type: field.TypeString, Nullable: true},
+		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_message_sender_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "member_count", Type: field.TypeInt, Default: 0},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "owner_id", Type: field.TypeUUID},
+	}
+	// GroupsTable holds the schema information for the "groups" table.
+	GroupsTable = &schema.Table{
+		Name:       "groups",
+		Columns:    GroupsColumns,
+		PrimaryKey: []*schema.Column{GroupsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "groups_users_owned_groups",
+				Columns:    []*schema.Column{GroupsColumns[10]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "group_owner_id",
+				Unique:  false,
+				Columns: []*schema.Column{GroupsColumns[10]},
+			},
+			{
+				Name:    "group_type",
+				Unique:  false,
+				Columns: []*schema.Column{GroupsColumns[3]},
+			},
+			{
+				Name:    "group_last_message_at",
+				Unique:  false,
+				Columns: []*schema.Column{GroupsColumns[6]},
+			},
+			{
+				Name:    "group_name",
+				Unique:  false,
+				Columns: []*schema.Column{GroupsColumns[1]},
+			},
+		},
+	}
+	// GroupJoinRequestsColumns holds the columns for the "group_join_requests" table.
+	GroupJoinRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "accepted", "rejected"}, Default: "pending"},
+		{Name: "message", Type: field.TypeString, Nullable: true, Size: 200},
+		{Name: "handled_by", Type: field.TypeUUID, Nullable: true},
+		{Name: "handled_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "group_id", Type: field.TypeUUID},
+		{Name: "user_id", Type: field.TypeUUID},
+	}
+	// GroupJoinRequestsTable holds the schema information for the "group_join_requests" table.
+	GroupJoinRequestsTable = &schema.Table{
+		Name:       "group_join_requests",
+		Columns:    GroupJoinRequestsColumns,
+		PrimaryKey: []*schema.Column{GroupJoinRequestsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "group_join_requests_groups_join_requests",
+				Columns:    []*schema.Column{GroupJoinRequestsColumns[6]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "group_join_requests_users_group_join_requests",
+				Columns:    []*schema.Column{GroupJoinRequestsColumns[7]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "groupjoinrequest_group_id_user_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{GroupJoinRequestsColumns[6], GroupJoinRequestsColumns[7], GroupJoinRequestsColumns[1]},
+			},
+			{
+				Name:    "groupjoinrequest_group_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{GroupJoinRequestsColumns[6], GroupJoinRequestsColumns[1]},
+			},
+			{
+				Name:    "groupjoinrequest_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{GroupJoinRequestsColumns[7]},
+			},
+		},
+	}
+	// GroupMembersColumns holds the columns for the "group_members" table.
+	GroupMembersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "role", Type: field.TypeEnum, Enums: []string{"admin", "member"}, Default: "member"},
+		{Name: "joined_at", Type: field.TypeTime},
+		{Name: "group_id", Type: field.TypeUUID},
+		{Name: "user_id", Type: field.TypeUUID},
+	}
+	// GroupMembersTable holds the schema information for the "group_members" table.
+	GroupMembersTable = &schema.Table{
+		Name:       "group_members",
+		Columns:    GroupMembersColumns,
+		PrimaryKey: []*schema.Column{GroupMembersColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "group_members_groups_members",
+				Columns:    []*schema.Column{GroupMembersColumns[3]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "group_members_users_group_memberships",
+				Columns:    []*schema.Column{GroupMembersColumns[4]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "groupmember_group_id_user_id",
+				Unique:  true,
+				Columns: []*schema.Column{GroupMembersColumns[3], GroupMembersColumns[4]},
+			},
+			{
+				Name:    "groupmember_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{GroupMembersColumns[4]},
+			},
+		},
+	}
 	// MessagesColumns holds the columns for the "messages" table.
 	MessagesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -114,6 +360,10 @@ var (
 		{Name: "username", Type: field.TypeString, Unique: true, Size: 20},
 		{Name: "password_hash", Type: field.TypeString},
 		{Name: "email", Type: field.TypeString, Unique: true},
+		{Name: "bio", Type: field.TypeString, Nullable: true, Size: 200},
+		{Name: "avatar_url", Type: field.TypeString, Nullable: true},
+		{Name: "interests", Type: field.TypeJSON, Nullable: true},
+		{Name: "visibility", Type: field.TypeJSON, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},
 	}
 	// UsersTable holds the schema information for the "users" table.
@@ -138,6 +388,11 @@ var (
 	Tables = []*schema.Table{
 		ConversationsTable,
 		ConversationParticipantsTable,
+		DirectConversationsTable,
+		FriendRequestsTable,
+		GroupsTable,
+		GroupJoinRequestsTable,
+		GroupMembersTable,
 		MessagesTable,
 		UsersTable,
 	}
@@ -146,6 +401,15 @@ var (
 func init() {
 	ConversationParticipantsTable.ForeignKeys[0].RefTable = ConversationsTable
 	ConversationParticipantsTable.ForeignKeys[1].RefTable = UsersTable
+	DirectConversationsTable.ForeignKeys[0].RefTable = UsersTable
+	DirectConversationsTable.ForeignKeys[1].RefTable = UsersTable
+	FriendRequestsTable.ForeignKeys[0].RefTable = UsersTable
+	FriendRequestsTable.ForeignKeys[1].RefTable = UsersTable
+	GroupsTable.ForeignKeys[0].RefTable = UsersTable
+	GroupJoinRequestsTable.ForeignKeys[0].RefTable = GroupsTable
+	GroupJoinRequestsTable.ForeignKeys[1].RefTable = UsersTable
+	GroupMembersTable.ForeignKeys[0].RefTable = GroupsTable
+	GroupMembersTable.ForeignKeys[1].RefTable = UsersTable
 	MessagesTable.ForeignKeys[0].RefTable = ConversationsTable
 	MessagesTable.ForeignKeys[1].RefTable = UsersTable
 }

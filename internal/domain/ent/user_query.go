@@ -4,6 +4,11 @@ package ent
 
 import (
 	"chat-v2/internal/domain/ent/conversationparticipant"
+	"chat-v2/internal/domain/ent/directconversation"
+	"chat-v2/internal/domain/ent/friendrequest"
+	"chat-v2/internal/domain/ent/group"
+	"chat-v2/internal/domain/ent/groupjoinrequest"
+	"chat-v2/internal/domain/ent/groupmember"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
 	"chat-v2/internal/domain/ent/user"
@@ -22,12 +27,19 @@ import (
 // UserQuery is the builder for querying User entities.
 type UserQuery struct {
 	config
-	ctx                *QueryContext
-	order              []user.OrderOption
-	inters             []Interceptor
-	predicates         []predicate.User
-	withMessages       *MessageQuery
-	withParticipations *ConversationParticipantQuery
+	ctx                        *QueryContext
+	order                      []user.OrderOption
+	inters                     []Interceptor
+	predicates                 []predicate.User
+	withMessages               *MessageQuery
+	withParticipations         *ConversationParticipantQuery
+	withDmAsUser1              *DirectConversationQuery
+	withDmAsUser2              *DirectConversationQuery
+	withOwnedGroups            *GroupQuery
+	withGroupMemberships       *GroupMemberQuery
+	withGroupJoinRequests      *GroupJoinRequestQuery
+	withSentFriendRequests     *FriendRequestQuery
+	withReceivedFriendRequests *FriendRequestQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -101,6 +113,160 @@ func (_q *UserQuery) QueryParticipations() *ConversationParticipantQuery {
 			sqlgraph.From(user.Table, user.FieldID, selector),
 			sqlgraph.To(conversationparticipant.Table, conversationparticipant.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, user.ParticipationsTable, user.ParticipationsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryDmAsUser1 chains the current query on the "dm_as_user1" edge.
+func (_q *UserQuery) QueryDmAsUser1() *DirectConversationQuery {
+	query := (&DirectConversationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(directconversation.Table, directconversation.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.DmAsUser1Table, user.DmAsUser1Column),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryDmAsUser2 chains the current query on the "dm_as_user2" edge.
+func (_q *UserQuery) QueryDmAsUser2() *DirectConversationQuery {
+	query := (&DirectConversationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(directconversation.Table, directconversation.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.DmAsUser2Table, user.DmAsUser2Column),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryOwnedGroups chains the current query on the "owned_groups" edge.
+func (_q *UserQuery) QueryOwnedGroups() *GroupQuery {
+	query := (&GroupClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.OwnedGroupsTable, user.OwnedGroupsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryGroupMemberships chains the current query on the "group_memberships" edge.
+func (_q *UserQuery) QueryGroupMemberships() *GroupMemberQuery {
+	query := (&GroupMemberClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(groupmember.Table, groupmember.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.GroupMembershipsTable, user.GroupMembershipsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryGroupJoinRequests chains the current query on the "group_join_requests" edge.
+func (_q *UserQuery) QueryGroupJoinRequests() *GroupJoinRequestQuery {
+	query := (&GroupJoinRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(groupjoinrequest.Table, groupjoinrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.GroupJoinRequestsTable, user.GroupJoinRequestsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QuerySentFriendRequests chains the current query on the "sent_friend_requests" edge.
+func (_q *UserQuery) QuerySentFriendRequests() *FriendRequestQuery {
+	query := (&FriendRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(friendrequest.Table, friendrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.SentFriendRequestsTable, user.SentFriendRequestsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryReceivedFriendRequests chains the current query on the "received_friend_requests" edge.
+func (_q *UserQuery) QueryReceivedFriendRequests() *FriendRequestQuery {
+	query := (&FriendRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(friendrequest.Table, friendrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.ReceivedFriendRequestsTable, user.ReceivedFriendRequestsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -295,13 +461,20 @@ func (_q *UserQuery) Clone() *UserQuery {
 		return nil
 	}
 	return &UserQuery{
-		config:             _q.config,
-		ctx:                _q.ctx.Clone(),
-		order:              append([]user.OrderOption{}, _q.order...),
-		inters:             append([]Interceptor{}, _q.inters...),
-		predicates:         append([]predicate.User{}, _q.predicates...),
-		withMessages:       _q.withMessages.Clone(),
-		withParticipations: _q.withParticipations.Clone(),
+		config:                     _q.config,
+		ctx:                        _q.ctx.Clone(),
+		order:                      append([]user.OrderOption{}, _q.order...),
+		inters:                     append([]Interceptor{}, _q.inters...),
+		predicates:                 append([]predicate.User{}, _q.predicates...),
+		withMessages:               _q.withMessages.Clone(),
+		withParticipations:         _q.withParticipations.Clone(),
+		withDmAsUser1:              _q.withDmAsUser1.Clone(),
+		withDmAsUser2:              _q.withDmAsUser2.Clone(),
+		withOwnedGroups:            _q.withOwnedGroups.Clone(),
+		withGroupMemberships:       _q.withGroupMemberships.Clone(),
+		withGroupJoinRequests:      _q.withGroupJoinRequests.Clone(),
+		withSentFriendRequests:     _q.withSentFriendRequests.Clone(),
+		withReceivedFriendRequests: _q.withReceivedFriendRequests.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -327,6 +500,83 @@ func (_q *UserQuery) WithParticipations(opts ...func(*ConversationParticipantQue
 		opt(query)
 	}
 	_q.withParticipations = query
+	return _q
+}
+
+// WithDmAsUser1 tells the query-builder to eager-load the nodes that are connected to
+// the "dm_as_user1" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithDmAsUser1(opts ...func(*DirectConversationQuery)) *UserQuery {
+	query := (&DirectConversationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withDmAsUser1 = query
+	return _q
+}
+
+// WithDmAsUser2 tells the query-builder to eager-load the nodes that are connected to
+// the "dm_as_user2" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithDmAsUser2(opts ...func(*DirectConversationQuery)) *UserQuery {
+	query := (&DirectConversationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withDmAsUser2 = query
+	return _q
+}
+
+// WithOwnedGroups tells the query-builder to eager-load the nodes that are connected to
+// the "owned_groups" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithOwnedGroups(opts ...func(*GroupQuery)) *UserQuery {
+	query := (&GroupClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withOwnedGroups = query
+	return _q
+}
+
+// WithGroupMemberships tells the query-builder to eager-load the nodes that are connected to
+// the "group_memberships" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithGroupMemberships(opts ...func(*GroupMemberQuery)) *UserQuery {
+	query := (&GroupMemberClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withGroupMemberships = query
+	return _q
+}
+
+// WithGroupJoinRequests tells the query-builder to eager-load the nodes that are connected to
+// the "group_join_requests" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithGroupJoinRequests(opts ...func(*GroupJoinRequestQuery)) *UserQuery {
+	query := (&GroupJoinRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withGroupJoinRequests = query
+	return _q
+}
+
+// WithSentFriendRequests tells the query-builder to eager-load the nodes that are connected to
+// the "sent_friend_requests" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithSentFriendRequests(opts ...func(*FriendRequestQuery)) *UserQuery {
+	query := (&FriendRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withSentFriendRequests = query
+	return _q
+}
+
+// WithReceivedFriendRequests tells the query-builder to eager-load the nodes that are connected to
+// the "received_friend_requests" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithReceivedFriendRequests(opts ...func(*FriendRequestQuery)) *UserQuery {
+	query := (&FriendRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withReceivedFriendRequests = query
 	return _q
 }
 
@@ -408,9 +658,16 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [2]bool{
+		loadedTypes = [9]bool{
 			_q.withMessages != nil,
 			_q.withParticipations != nil,
+			_q.withDmAsUser1 != nil,
+			_q.withDmAsUser2 != nil,
+			_q.withOwnedGroups != nil,
+			_q.withGroupMemberships != nil,
+			_q.withGroupJoinRequests != nil,
+			_q.withSentFriendRequests != nil,
+			_q.withReceivedFriendRequests != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -442,6 +699,57 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 		if err := _q.loadParticipations(ctx, query, nodes,
 			func(n *User) { n.Edges.Participations = []*ConversationParticipant{} },
 			func(n *User, e *ConversationParticipant) { n.Edges.Participations = append(n.Edges.Participations, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withDmAsUser1; query != nil {
+		if err := _q.loadDmAsUser1(ctx, query, nodes,
+			func(n *User) { n.Edges.DmAsUser1 = []*DirectConversation{} },
+			func(n *User, e *DirectConversation) { n.Edges.DmAsUser1 = append(n.Edges.DmAsUser1, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withDmAsUser2; query != nil {
+		if err := _q.loadDmAsUser2(ctx, query, nodes,
+			func(n *User) { n.Edges.DmAsUser2 = []*DirectConversation{} },
+			func(n *User, e *DirectConversation) { n.Edges.DmAsUser2 = append(n.Edges.DmAsUser2, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withOwnedGroups; query != nil {
+		if err := _q.loadOwnedGroups(ctx, query, nodes,
+			func(n *User) { n.Edges.OwnedGroups = []*Group{} },
+			func(n *User, e *Group) { n.Edges.OwnedGroups = append(n.Edges.OwnedGroups, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withGroupMemberships; query != nil {
+		if err := _q.loadGroupMemberships(ctx, query, nodes,
+			func(n *User) { n.Edges.GroupMemberships = []*GroupMember{} },
+			func(n *User, e *GroupMember) { n.Edges.GroupMemberships = append(n.Edges.GroupMemberships, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withGroupJoinRequests; query != nil {
+		if err := _q.loadGroupJoinRequests(ctx, query, nodes,
+			func(n *User) { n.Edges.GroupJoinRequests = []*GroupJoinRequest{} },
+			func(n *User, e *GroupJoinRequest) { n.Edges.GroupJoinRequests = append(n.Edges.GroupJoinRequests, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withSentFriendRequests; query != nil {
+		if err := _q.loadSentFriendRequests(ctx, query, nodes,
+			func(n *User) { n.Edges.SentFriendRequests = []*FriendRequest{} },
+			func(n *User, e *FriendRequest) { n.Edges.SentFriendRequests = append(n.Edges.SentFriendRequests, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withReceivedFriendRequests; query != nil {
+		if err := _q.loadReceivedFriendRequests(ctx, query, nodes,
+			func(n *User) { n.Edges.ReceivedFriendRequests = []*FriendRequest{} },
+			func(n *User, e *FriendRequest) {
+				n.Edges.ReceivedFriendRequests = append(n.Edges.ReceivedFriendRequests, e)
+			}); err != nil {
 			return nil, err
 		}
 	}
@@ -503,6 +811,216 @@ func (_q *UserQuery) loadParticipations(ctx context.Context, query *Conversation
 		node, ok := nodeids[fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadDmAsUser1(ctx context.Context, query *DirectConversationQuery, nodes []*User, init func(*User), assign func(*User, *DirectConversation)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(directconversation.FieldUser1ID)
+	}
+	query.Where(predicate.DirectConversation(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.DmAsUser1Column), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.User1ID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user1_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadDmAsUser2(ctx context.Context, query *DirectConversationQuery, nodes []*User, init func(*User), assign func(*User, *DirectConversation)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(directconversation.FieldUser2ID)
+	}
+	query.Where(predicate.DirectConversation(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.DmAsUser2Column), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.User2ID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user2_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadOwnedGroups(ctx context.Context, query *GroupQuery, nodes []*User, init func(*User), assign func(*User, *Group)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(group.FieldOwnerID)
+	}
+	query.Where(predicate.Group(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.OwnedGroupsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.OwnerID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "owner_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadGroupMemberships(ctx context.Context, query *GroupMemberQuery, nodes []*User, init func(*User), assign func(*User, *GroupMember)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(groupmember.FieldUserID)
+	}
+	query.Where(predicate.GroupMember(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.GroupMembershipsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadGroupJoinRequests(ctx context.Context, query *GroupJoinRequestQuery, nodes []*User, init func(*User), assign func(*User, *GroupJoinRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(groupjoinrequest.FieldUserID)
+	}
+	query.Where(predicate.GroupJoinRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.GroupJoinRequestsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadSentFriendRequests(ctx context.Context, query *FriendRequestQuery, nodes []*User, init func(*User), assign func(*User, *FriendRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(friendrequest.FieldFromUserID)
+	}
+	query.Where(predicate.FriendRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.SentFriendRequestsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.FromUserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "from_user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadReceivedFriendRequests(ctx context.Context, query *FriendRequestQuery, nodes []*User, init func(*User), assign func(*User, *FriendRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(friendrequest.FieldToUserID)
+	}
+	query.Where(predicate.FriendRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.ReceivedFriendRequestsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.ToUserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "to_user_id" returned %v for node %v`, fk, n.ID)
 		}
 		assign(node, n)
 	}

@@ -4,6 +4,11 @@ package ent
 
 import (
 	"chat-v2/internal/domain/ent/conversationparticipant"
+	"chat-v2/internal/domain/ent/directconversation"
+	"chat-v2/internal/domain/ent/friendrequest"
+	"chat-v2/internal/domain/ent/group"
+	"chat-v2/internal/domain/ent/groupjoinrequest"
+	"chat-v2/internal/domain/ent/groupmember"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
 	"chat-v2/internal/domain/ent/user"
@@ -13,6 +18,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 )
@@ -72,6 +78,76 @@ func (_u *UserUpdate) SetNillableEmail(v *string) *UserUpdate {
 	return _u
 }
 
+// SetBio sets the "bio" field.
+func (_u *UserUpdate) SetBio(v string) *UserUpdate {
+	_u.mutation.SetBio(v)
+	return _u
+}
+
+// SetNillableBio sets the "bio" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableBio(v *string) *UserUpdate {
+	if v != nil {
+		_u.SetBio(*v)
+	}
+	return _u
+}
+
+// ClearBio clears the value of the "bio" field.
+func (_u *UserUpdate) ClearBio() *UserUpdate {
+	_u.mutation.ClearBio()
+	return _u
+}
+
+// SetAvatarURL sets the "avatar_url" field.
+func (_u *UserUpdate) SetAvatarURL(v string) *UserUpdate {
+	_u.mutation.SetAvatarURL(v)
+	return _u
+}
+
+// SetNillableAvatarURL sets the "avatar_url" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableAvatarURL(v *string) *UserUpdate {
+	if v != nil {
+		_u.SetAvatarURL(*v)
+	}
+	return _u
+}
+
+// ClearAvatarURL clears the value of the "avatar_url" field.
+func (_u *UserUpdate) ClearAvatarURL() *UserUpdate {
+	_u.mutation.ClearAvatarURL()
+	return _u
+}
+
+// SetInterests sets the "interests" field.
+func (_u *UserUpdate) SetInterests(v []string) *UserUpdate {
+	_u.mutation.SetInterests(v)
+	return _u
+}
+
+// AppendInterests appends value to the "interests" field.
+func (_u *UserUpdate) AppendInterests(v []string) *UserUpdate {
+	_u.mutation.AppendInterests(v)
+	return _u
+}
+
+// ClearInterests clears the value of the "interests" field.
+func (_u *UserUpdate) ClearInterests() *UserUpdate {
+	_u.mutation.ClearInterests()
+	return _u
+}
+
+// SetVisibility sets the "visibility" field.
+func (_u *UserUpdate) SetVisibility(v map[string]string) *UserUpdate {
+	_u.mutation.SetVisibility(v)
+	return _u
+}
+
+// ClearVisibility clears the value of the "visibility" field.
+func (_u *UserUpdate) ClearVisibility() *UserUpdate {
+	_u.mutation.ClearVisibility()
+	return _u
+}
+
 // AddMessageIDs adds the "messages" edge to the Message entity by IDs.
 func (_u *UserUpdate) AddMessageIDs(ids ...uuid.UUID) *UserUpdate {
 	_u.mutation.AddMessageIDs(ids...)
@@ -100,6 +176,111 @@ func (_u *UserUpdate) AddParticipations(v ...*ConversationParticipant) *UserUpda
 		ids[i] = v[i].ID
 	}
 	return _u.AddParticipationIDs(ids...)
+}
+
+// AddDmAsUser1IDs adds the "dm_as_user1" edge to the DirectConversation entity by IDs.
+func (_u *UserUpdate) AddDmAsUser1IDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddDmAsUser1IDs(ids...)
+	return _u
+}
+
+// AddDmAsUser1 adds the "dm_as_user1" edges to the DirectConversation entity.
+func (_u *UserUpdate) AddDmAsUser1(v ...*DirectConversation) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDmAsUser1IDs(ids...)
+}
+
+// AddDmAsUser2IDs adds the "dm_as_user2" edge to the DirectConversation entity by IDs.
+func (_u *UserUpdate) AddDmAsUser2IDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddDmAsUser2IDs(ids...)
+	return _u
+}
+
+// AddDmAsUser2 adds the "dm_as_user2" edges to the DirectConversation entity.
+func (_u *UserUpdate) AddDmAsUser2(v ...*DirectConversation) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDmAsUser2IDs(ids...)
+}
+
+// AddOwnedGroupIDs adds the "owned_groups" edge to the Group entity by IDs.
+func (_u *UserUpdate) AddOwnedGroupIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddOwnedGroupIDs(ids...)
+	return _u
+}
+
+// AddOwnedGroups adds the "owned_groups" edges to the Group entity.
+func (_u *UserUpdate) AddOwnedGroups(v ...*Group) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOwnedGroupIDs(ids...)
+}
+
+// AddGroupMembershipIDs adds the "group_memberships" edge to the GroupMember entity by IDs.
+func (_u *UserUpdate) AddGroupMembershipIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddGroupMembershipIDs(ids...)
+	return _u
+}
+
+// AddGroupMemberships adds the "group_memberships" edges to the GroupMember entity.
+func (_u *UserUpdate) AddGroupMemberships(v ...*GroupMember) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddGroupMembershipIDs(ids...)
+}
+
+// AddGroupJoinRequestIDs adds the "group_join_requests" edge to the GroupJoinRequest entity by IDs.
+func (_u *UserUpdate) AddGroupJoinRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddGroupJoinRequestIDs(ids...)
+	return _u
+}
+
+// AddGroupJoinRequests adds the "group_join_requests" edges to the GroupJoinRequest entity.
+func (_u *UserUpdate) AddGroupJoinRequests(v ...*GroupJoinRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddGroupJoinRequestIDs(ids...)
+}
+
+// AddSentFriendRequestIDs adds the "sent_friend_requests" edge to the FriendRequest entity by IDs.
+func (_u *UserUpdate) AddSentFriendRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddSentFriendRequestIDs(ids...)
+	return _u
+}
+
+// AddSentFriendRequests adds the "sent_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdate) AddSentFriendRequests(v ...*FriendRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddSentFriendRequestIDs(ids...)
+}
+
+// AddReceivedFriendRequestIDs adds the "received_friend_requests" edge to the FriendRequest entity by IDs.
+func (_u *UserUpdate) AddReceivedFriendRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddReceivedFriendRequestIDs(ids...)
+	return _u
+}
+
+// AddReceivedFriendRequests adds the "received_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdate) AddReceivedFriendRequests(v ...*FriendRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddReceivedFriendRequestIDs(ids...)
 }
 
 // Mutation returns the UserMutation object of the builder.
@@ -149,6 +330,153 @@ func (_u *UserUpdate) RemoveParticipations(v ...*ConversationParticipant) *UserU
 	return _u.RemoveParticipationIDs(ids...)
 }
 
+// ClearDmAsUser1 clears all "dm_as_user1" edges to the DirectConversation entity.
+func (_u *UserUpdate) ClearDmAsUser1() *UserUpdate {
+	_u.mutation.ClearDmAsUser1()
+	return _u
+}
+
+// RemoveDmAsUser1IDs removes the "dm_as_user1" edge to DirectConversation entities by IDs.
+func (_u *UserUpdate) RemoveDmAsUser1IDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveDmAsUser1IDs(ids...)
+	return _u
+}
+
+// RemoveDmAsUser1 removes "dm_as_user1" edges to DirectConversation entities.
+func (_u *UserUpdate) RemoveDmAsUser1(v ...*DirectConversation) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDmAsUser1IDs(ids...)
+}
+
+// ClearDmAsUser2 clears all "dm_as_user2" edges to the DirectConversation entity.
+func (_u *UserUpdate) ClearDmAsUser2() *UserUpdate {
+	_u.mutation.ClearDmAsUser2()
+	return _u
+}
+
+// RemoveDmAsUser2IDs removes the "dm_as_user2" edge to DirectConversation entities by IDs.
+func (_u *UserUpdate) RemoveDmAsUser2IDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveDmAsUser2IDs(ids...)
+	return _u
+}
+
+// RemoveDmAsUser2 removes "dm_as_user2" edges to DirectConversation entities.
+func (_u *UserUpdate) RemoveDmAsUser2(v ...*DirectConversation) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDmAsUser2IDs(ids...)
+}
+
+// ClearOwnedGroups clears all "owned_groups" edges to the Group entity.
+func (_u *UserUpdate) ClearOwnedGroups() *UserUpdate {
+	_u.mutation.ClearOwnedGroups()
+	return _u
+}
+
+// RemoveOwnedGroupIDs removes the "owned_groups" edge to Group entities by IDs.
+func (_u *UserUpdate) RemoveOwnedGroupIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveOwnedGroupIDs(ids...)
+	return _u
+}
+
+// RemoveOwnedGroups removes "owned_groups" edges to Group entities.
+func (_u *UserUpdate) RemoveOwnedGroups(v ...*Group) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOwnedGroupIDs(ids...)
+}
+
+// ClearGroupMemberships clears all "group_memberships" edges to the GroupMember entity.
+func (_u *UserUpdate) ClearGroupMemberships() *UserUpdate {
+	_u.mutation.ClearGroupMemberships()
+	return _u
+}
+
+// RemoveGroupMembershipIDs removes the "group_memberships" edge to GroupMember entities by IDs.
+func (_u *UserUpdate) RemoveGroupMembershipIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveGroupMembershipIDs(ids...)
+	return _u
+}
+
+// RemoveGroupMemberships removes "group_memberships" edges to GroupMember entities.
+func (_u *UserUpdate) RemoveGroupMemberships(v ...*GroupMember) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveGroupMembershipIDs(ids...)
+}
+
+// ClearGroupJoinRequests clears all "group_join_requests" edges to the GroupJoinRequest entity.
+func (_u *UserUpdate) ClearGroupJoinRequests() *UserUpdate {
+	_u.mutation.ClearGroupJoinRequests()
+	return _u
+}
+
+// RemoveGroupJoinRequestIDs removes the "group_join_requests" edge to GroupJoinRequest entities by IDs.
+func (_u *UserUpdate) RemoveGroupJoinRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveGroupJoinRequestIDs(ids...)
+	return _u
+}
+
+// RemoveGroupJoinRequests removes "group_join_requests" edges to GroupJoinRequest entities.
+func (_u *UserUpdate) RemoveGroupJoinRequests(v ...*GroupJoinRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveGroupJoinRequestIDs(ids...)
+}
+
+// ClearSentFriendRequests clears all "sent_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdate) ClearSentFriendRequests() *UserUpdate {
+	_u.mutation.ClearSentFriendRequests()
+	return _u
+}
+
+// RemoveSentFriendRequestIDs removes the "sent_friend_requests" edge to FriendRequest entities by IDs.
+func (_u *UserUpdate) RemoveSentFriendRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveSentFriendRequestIDs(ids...)
+	return _u
+}
+
+// RemoveSentFriendRequests removes "sent_friend_requests" edges to FriendRequest entities.
+func (_u *UserUpdate) RemoveSentFriendRequests(v ...*FriendRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveSentFriendRequestIDs(ids...)
+}
+
+// ClearReceivedFriendRequests clears all "received_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdate) ClearReceivedFriendRequests() *UserUpdate {
+	_u.mutation.ClearReceivedFriendRequests()
+	return _u
+}
+
+// RemoveReceivedFriendRequestIDs removes the "received_friend_requests" edge to FriendRequest entities by IDs.
+func (_u *UserUpdate) RemoveReceivedFriendRequestIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveReceivedFriendRequestIDs(ids...)
+	return _u
+}
+
+// RemoveReceivedFriendRequests removes "received_friend_requests" edges to FriendRequest entities.
+func (_u *UserUpdate) RemoveReceivedFriendRequests(v ...*FriendRequest) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveReceivedFriendRequestIDs(ids...)
+}
+
 // Save executes the query and returns the number of nodes affected by the update operation.
 func (_u *UserUpdate) Save(ctx context.Context) (int, error) {
 	return withHooks(ctx, _u.sqlSave, _u.mutation, _u.hooks)
@@ -193,6 +521,11 @@ func (_u *UserUpdate) check() error {
 			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "User.email": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Bio(); ok {
+		if err := user.BioValidator(v); err != nil {
+			return &ValidationError{Name: "bio", err: fmt.Errorf(`ent: validator failed for field "User.bio": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -216,6 +549,35 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Email(); ok {
 		_spec.SetField(user.FieldEmail, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Bio(); ok {
+		_spec.SetField(user.FieldBio, field.TypeString, value)
+	}
+	if _u.mutation.BioCleared() {
+		_spec.ClearField(user.FieldBio, field.TypeString)
+	}
+	if value, ok := _u.mutation.AvatarURL(); ok {
+		_spec.SetField(user.FieldAvatarURL, field.TypeString, value)
+	}
+	if _u.mutation.AvatarURLCleared() {
+		_spec.ClearField(user.FieldAvatarURL, field.TypeString)
+	}
+	if value, ok := _u.mutation.Interests(); ok {
+		_spec.SetField(user.FieldInterests, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedInterests(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, user.FieldInterests, value)
+		})
+	}
+	if _u.mutation.InterestsCleared() {
+		_spec.ClearField(user.FieldInterests, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Visibility(); ok {
+		_spec.SetField(user.FieldVisibility, field.TypeJSON, value)
+	}
+	if _u.mutation.VisibilityCleared() {
+		_spec.ClearField(user.FieldVisibility, field.TypeJSON)
 	}
 	if _u.mutation.MessagesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -300,6 +662,321 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DmAsUser1Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDmAsUser1IDs(); len(nodes) > 0 && !_u.mutation.DmAsUser1Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DmAsUser1IDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DmAsUser2Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDmAsUser2IDs(); len(nodes) > 0 && !_u.mutation.DmAsUser2Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DmAsUser2IDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.OwnedGroupsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOwnedGroupsIDs(); len(nodes) > 0 && !_u.mutation.OwnedGroupsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OwnedGroupsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.GroupMembershipsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedGroupMembershipsIDs(); len(nodes) > 0 && !_u.mutation.GroupMembershipsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.GroupMembershipsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.GroupJoinRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedGroupJoinRequestsIDs(); len(nodes) > 0 && !_u.mutation.GroupJoinRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.GroupJoinRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.SentFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedSentFriendRequestsIDs(); len(nodes) > 0 && !_u.mutation.SentFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SentFriendRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ReceivedFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedReceivedFriendRequestsIDs(); len(nodes) > 0 && !_u.mutation.ReceivedFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ReceivedFriendRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -369,6 +1046,76 @@ func (_u *UserUpdateOne) SetNillableEmail(v *string) *UserUpdateOne {
 	return _u
 }
 
+// SetBio sets the "bio" field.
+func (_u *UserUpdateOne) SetBio(v string) *UserUpdateOne {
+	_u.mutation.SetBio(v)
+	return _u
+}
+
+// SetNillableBio sets the "bio" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableBio(v *string) *UserUpdateOne {
+	if v != nil {
+		_u.SetBio(*v)
+	}
+	return _u
+}
+
+// ClearBio clears the value of the "bio" field.
+func (_u *UserUpdateOne) ClearBio() *UserUpdateOne {
+	_u.mutation.ClearBio()
+	return _u
+}
+
+// SetAvatarURL sets the "avatar_url" field.
+func (_u *UserUpdateOne) SetAvatarURL(v string) *UserUpdateOne {
+	_u.mutation.SetAvatarURL(v)
+	return _u
+}
+
+// SetNillableAvatarURL sets the "avatar_url" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableAvatarURL(v *string) *UserUpdateOne {
+	if v != nil {
+		_u.SetAvatarURL(*v)
+	}
+	return _u
+}
+
+// ClearAvatarURL clears the value of the "avatar_url" field.
+func (_u *UserUpdateOne) ClearAvatarURL() *UserUpdateOne {
+	_u.mutation.ClearAvatarURL()
+	return _u
+}
+
+// SetInterests sets the "interests" field.
+func (_u *UserUpdateOne) SetInterests(v []string) *UserUpdateOne {
+	_u.mutation.SetInterests(v)
+	return _u
+}
+
+// AppendInterests appends value to the "interests" field.
+func (_u *UserUpdateOne) AppendInterests(v []string) *UserUpdateOne {
+	_u.mutation.AppendInterests(v)
+	return _u
+}
+
+// ClearInterests clears the value of the "interests" field.
+func (_u *UserUpdateOne) ClearInterests() *UserUpdateOne {
+	_u.mutation.ClearInterests()
+	return _u
+}
+
+// SetVisibility sets the "visibility" field.
+func (_u *UserUpdateOne) SetVisibility(v map[string]string) *UserUpdateOne {
+	_u.mutation.SetVisibility(v)
+	return _u
+}
+
+// ClearVisibility clears the value of the "visibility" field.
+func (_u *UserUpdateOne) ClearVisibility() *UserUpdateOne {
+	_u.mutation.ClearVisibility()
+	return _u
+}
+
 // AddMessageIDs adds the "messages" edge to the Message entity by IDs.
 func (_u *UserUpdateOne) AddMessageIDs(ids ...uuid.UUID) *UserUpdateOne {
 	_u.mutation.AddMessageIDs(ids...)
@@ -397,6 +1144,111 @@ func (_u *UserUpdateOne) AddParticipations(v ...*ConversationParticipant) *UserU
 		ids[i] = v[i].ID
 	}
 	return _u.AddParticipationIDs(ids...)
+}
+
+// AddDmAsUser1IDs adds the "dm_as_user1" edge to the DirectConversation entity by IDs.
+func (_u *UserUpdateOne) AddDmAsUser1IDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddDmAsUser1IDs(ids...)
+	return _u
+}
+
+// AddDmAsUser1 adds the "dm_as_user1" edges to the DirectConversation entity.
+func (_u *UserUpdateOne) AddDmAsUser1(v ...*DirectConversation) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDmAsUser1IDs(ids...)
+}
+
+// AddDmAsUser2IDs adds the "dm_as_user2" edge to the DirectConversation entity by IDs.
+func (_u *UserUpdateOne) AddDmAsUser2IDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddDmAsUser2IDs(ids...)
+	return _u
+}
+
+// AddDmAsUser2 adds the "dm_as_user2" edges to the DirectConversation entity.
+func (_u *UserUpdateOne) AddDmAsUser2(v ...*DirectConversation) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDmAsUser2IDs(ids...)
+}
+
+// AddOwnedGroupIDs adds the "owned_groups" edge to the Group entity by IDs.
+func (_u *UserUpdateOne) AddOwnedGroupIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddOwnedGroupIDs(ids...)
+	return _u
+}
+
+// AddOwnedGroups adds the "owned_groups" edges to the Group entity.
+func (_u *UserUpdateOne) AddOwnedGroups(v ...*Group) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOwnedGroupIDs(ids...)
+}
+
+// AddGroupMembershipIDs adds the "group_memberships" edge to the GroupMember entity by IDs.
+func (_u *UserUpdateOne) AddGroupMembershipIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddGroupMembershipIDs(ids...)
+	return _u
+}
+
+// AddGroupMemberships adds the "group_memberships" edges to the GroupMember entity.
+func (_u *UserUpdateOne) AddGroupMemberships(v ...*GroupMember) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddGroupMembershipIDs(ids...)
+}
+
+// AddGroupJoinRequestIDs adds the "group_join_requests" edge to the GroupJoinRequest entity by IDs.
+func (_u *UserUpdateOne) AddGroupJoinRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddGroupJoinRequestIDs(ids...)
+	return _u
+}
+
+// AddGroupJoinRequests adds the "group_join_requests" edges to the GroupJoinRequest entity.
+func (_u *UserUpdateOne) AddGroupJoinRequests(v ...*GroupJoinRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddGroupJoinRequestIDs(ids...)
+}
+
+// AddSentFriendRequestIDs adds the "sent_friend_requests" edge to the FriendRequest entity by IDs.
+func (_u *UserUpdateOne) AddSentFriendRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddSentFriendRequestIDs(ids...)
+	return _u
+}
+
+// AddSentFriendRequests adds the "sent_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdateOne) AddSentFriendRequests(v ...*FriendRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddSentFriendRequestIDs(ids...)
+}
+
+// AddReceivedFriendRequestIDs adds the "received_friend_requests" edge to the FriendRequest entity by IDs.
+func (_u *UserUpdateOne) AddReceivedFriendRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddReceivedFriendRequestIDs(ids...)
+	return _u
+}
+
+// AddReceivedFriendRequests adds the "received_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdateOne) AddReceivedFriendRequests(v ...*FriendRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddReceivedFriendRequestIDs(ids...)
 }
 
 // Mutation returns the UserMutation object of the builder.
@@ -444,6 +1296,153 @@ func (_u *UserUpdateOne) RemoveParticipations(v ...*ConversationParticipant) *Us
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveParticipationIDs(ids...)
+}
+
+// ClearDmAsUser1 clears all "dm_as_user1" edges to the DirectConversation entity.
+func (_u *UserUpdateOne) ClearDmAsUser1() *UserUpdateOne {
+	_u.mutation.ClearDmAsUser1()
+	return _u
+}
+
+// RemoveDmAsUser1IDs removes the "dm_as_user1" edge to DirectConversation entities by IDs.
+func (_u *UserUpdateOne) RemoveDmAsUser1IDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveDmAsUser1IDs(ids...)
+	return _u
+}
+
+// RemoveDmAsUser1 removes "dm_as_user1" edges to DirectConversation entities.
+func (_u *UserUpdateOne) RemoveDmAsUser1(v ...*DirectConversation) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDmAsUser1IDs(ids...)
+}
+
+// ClearDmAsUser2 clears all "dm_as_user2" edges to the DirectConversation entity.
+func (_u *UserUpdateOne) ClearDmAsUser2() *UserUpdateOne {
+	_u.mutation.ClearDmAsUser2()
+	return _u
+}
+
+// RemoveDmAsUser2IDs removes the "dm_as_user2" edge to DirectConversation entities by IDs.
+func (_u *UserUpdateOne) RemoveDmAsUser2IDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveDmAsUser2IDs(ids...)
+	return _u
+}
+
+// RemoveDmAsUser2 removes "dm_as_user2" edges to DirectConversation entities.
+func (_u *UserUpdateOne) RemoveDmAsUser2(v ...*DirectConversation) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDmAsUser2IDs(ids...)
+}
+
+// ClearOwnedGroups clears all "owned_groups" edges to the Group entity.
+func (_u *UserUpdateOne) ClearOwnedGroups() *UserUpdateOne {
+	_u.mutation.ClearOwnedGroups()
+	return _u
+}
+
+// RemoveOwnedGroupIDs removes the "owned_groups" edge to Group entities by IDs.
+func (_u *UserUpdateOne) RemoveOwnedGroupIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveOwnedGroupIDs(ids...)
+	return _u
+}
+
+// RemoveOwnedGroups removes "owned_groups" edges to Group entities.
+func (_u *UserUpdateOne) RemoveOwnedGroups(v ...*Group) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOwnedGroupIDs(ids...)
+}
+
+// ClearGroupMemberships clears all "group_memberships" edges to the GroupMember entity.
+func (_u *UserUpdateOne) ClearGroupMemberships() *UserUpdateOne {
+	_u.mutation.ClearGroupMemberships()
+	return _u
+}
+
+// RemoveGroupMembershipIDs removes the "group_memberships" edge to GroupMember entities by IDs.
+func (_u *UserUpdateOne) RemoveGroupMembershipIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveGroupMembershipIDs(ids...)
+	return _u
+}
+
+// RemoveGroupMemberships removes "group_memberships" edges to GroupMember entities.
+func (_u *UserUpdateOne) RemoveGroupMemberships(v ...*GroupMember) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveGroupMembershipIDs(ids...)
+}
+
+// ClearGroupJoinRequests clears all "group_join_requests" edges to the GroupJoinRequest entity.
+func (_u *UserUpdateOne) ClearGroupJoinRequests() *UserUpdateOne {
+	_u.mutation.ClearGroupJoinRequests()
+	return _u
+}
+
+// RemoveGroupJoinRequestIDs removes the "group_join_requests" edge to GroupJoinRequest entities by IDs.
+func (_u *UserUpdateOne) RemoveGroupJoinRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveGroupJoinRequestIDs(ids...)
+	return _u
+}
+
+// RemoveGroupJoinRequests removes "group_join_requests" edges to GroupJoinRequest entities.
+func (_u *UserUpdateOne) RemoveGroupJoinRequests(v ...*GroupJoinRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveGroupJoinRequestIDs(ids...)
+}
+
+// ClearSentFriendRequests clears all "sent_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdateOne) ClearSentFriendRequests() *UserUpdateOne {
+	_u.mutation.ClearSentFriendRequests()
+	return _u
+}
+
+// RemoveSentFriendRequestIDs removes the "sent_friend_requests" edge to FriendRequest entities by IDs.
+func (_u *UserUpdateOne) RemoveSentFriendRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveSentFriendRequestIDs(ids...)
+	return _u
+}
+
+// RemoveSentFriendRequests removes "sent_friend_requests" edges to FriendRequest entities.
+func (_u *UserUpdateOne) RemoveSentFriendRequests(v ...*FriendRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveSentFriendRequestIDs(ids...)
+}
+
+// ClearReceivedFriendRequests clears all "received_friend_requests" edges to the FriendRequest entity.
+func (_u *UserUpdateOne) ClearReceivedFriendRequests() *UserUpdateOne {
+	_u.mutation.ClearReceivedFriendRequests()
+	return _u
+}
+
+// RemoveReceivedFriendRequestIDs removes the "received_friend_requests" edge to FriendRequest entities by IDs.
+func (_u *UserUpdateOne) RemoveReceivedFriendRequestIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveReceivedFriendRequestIDs(ids...)
+	return _u
+}
+
+// RemoveReceivedFriendRequests removes "received_friend_requests" edges to FriendRequest entities.
+func (_u *UserUpdateOne) RemoveReceivedFriendRequests(v ...*FriendRequest) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveReceivedFriendRequestIDs(ids...)
 }
 
 // Where appends a list predicates to the UserUpdate builder.
@@ -503,6 +1502,11 @@ func (_u *UserUpdateOne) check() error {
 			return &ValidationError{Name: "email", err: fmt.Errorf(`ent: validator failed for field "User.email": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Bio(); ok {
+		if err := user.BioValidator(v); err != nil {
+			return &ValidationError{Name: "bio", err: fmt.Errorf(`ent: validator failed for field "User.bio": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -543,6 +1547,35 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.Email(); ok {
 		_spec.SetField(user.FieldEmail, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Bio(); ok {
+		_spec.SetField(user.FieldBio, field.TypeString, value)
+	}
+	if _u.mutation.BioCleared() {
+		_spec.ClearField(user.FieldBio, field.TypeString)
+	}
+	if value, ok := _u.mutation.AvatarURL(); ok {
+		_spec.SetField(user.FieldAvatarURL, field.TypeString, value)
+	}
+	if _u.mutation.AvatarURLCleared() {
+		_spec.ClearField(user.FieldAvatarURL, field.TypeString)
+	}
+	if value, ok := _u.mutation.Interests(); ok {
+		_spec.SetField(user.FieldInterests, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedInterests(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, user.FieldInterests, value)
+		})
+	}
+	if _u.mutation.InterestsCleared() {
+		_spec.ClearField(user.FieldInterests, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Visibility(); ok {
+		_spec.SetField(user.FieldVisibility, field.TypeJSON, value)
+	}
+	if _u.mutation.VisibilityCleared() {
+		_spec.ClearField(user.FieldVisibility, field.TypeJSON)
 	}
 	if _u.mutation.MessagesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -627,6 +1660,321 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DmAsUser1Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDmAsUser1IDs(); len(nodes) > 0 && !_u.mutation.DmAsUser1Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DmAsUser1IDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser1Table,
+			Columns: []string{user.DmAsUser1Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DmAsUser2Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDmAsUser2IDs(); len(nodes) > 0 && !_u.mutation.DmAsUser2Cleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DmAsUser2IDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.DmAsUser2Table,
+			Columns: []string{user.DmAsUser2Column},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(directconversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.OwnedGroupsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOwnedGroupsIDs(); len(nodes) > 0 && !_u.mutation.OwnedGroupsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OwnedGroupsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.OwnedGroupsTable,
+			Columns: []string{user.OwnedGroupsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.GroupMembershipsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedGroupMembershipsIDs(); len(nodes) > 0 && !_u.mutation.GroupMembershipsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.GroupMembershipsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupMembershipsTable,
+			Columns: []string{user.GroupMembershipsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupmember.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.GroupJoinRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedGroupJoinRequestsIDs(); len(nodes) > 0 && !_u.mutation.GroupJoinRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.GroupJoinRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.GroupJoinRequestsTable,
+			Columns: []string{user.GroupJoinRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(groupjoinrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.SentFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedSentFriendRequestsIDs(); len(nodes) > 0 && !_u.mutation.SentFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SentFriendRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.SentFriendRequestsTable,
+			Columns: []string{user.SentFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ReceivedFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedReceivedFriendRequestsIDs(); len(nodes) > 0 && !_u.mutation.ReceivedFriendRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ReceivedFriendRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ReceivedFriendRequestsTable,
+			Columns: []string{user.ReceivedFriendRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(friendrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

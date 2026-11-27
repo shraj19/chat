@@ -5,6 +5,11 @@ package ent
 import (
 	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/conversationparticipant"
+	"chat-v2/internal/domain/ent/directconversation"
+	"chat-v2/internal/domain/ent/friendrequest"
+	"chat-v2/internal/domain/ent/group"
+	"chat-v2/internal/domain/ent/groupjoinrequest"
+	"chat-v2/internal/domain/ent/groupmember"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/user"
 	"context"
@@ -78,6 +83,11 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			conversation.Table:            conversation.ValidColumn,
 			conversationparticipant.Table: conversationparticipant.ValidColumn,
+			directconversation.Table:      directconversation.ValidColumn,
+			friendrequest.Table:           friendrequest.ValidColumn,
+			group.Table:                   group.ValidColumn,
+			groupjoinrequest.Table:        groupjoinrequest.ValidColumn,
+			groupmember.Table:             groupmember.ValidColumn,
 			message.Table:                 message.ValidColumn,
 			user.Table:                    user.ValidColumn,
 		})

@@ -21,12 +21,34 @@ const (
 	FieldPasswordHash = "password_hash"
 	// FieldEmail holds the string denoting the email field in the database.
 	FieldEmail = "email"
+	// FieldBio holds the string denoting the bio field in the database.
+	FieldBio = "bio"
+	// FieldAvatarURL holds the string denoting the avatar_url field in the database.
+	FieldAvatarURL = "avatar_url"
+	// FieldInterests holds the string denoting the interests field in the database.
+	FieldInterests = "interests"
+	// FieldVisibility holds the string denoting the visibility field in the database.
+	FieldVisibility = "visibility"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// EdgeMessages holds the string denoting the messages edge name in mutations.
 	EdgeMessages = "messages"
 	// EdgeParticipations holds the string denoting the participations edge name in mutations.
 	EdgeParticipations = "participations"
+	// EdgeDmAsUser1 holds the string denoting the dm_as_user1 edge name in mutations.
+	EdgeDmAsUser1 = "dm_as_user1"
+	// EdgeDmAsUser2 holds the string denoting the dm_as_user2 edge name in mutations.
+	EdgeDmAsUser2 = "dm_as_user2"
+	// EdgeOwnedGroups holds the string denoting the owned_groups edge name in mutations.
+	EdgeOwnedGroups = "owned_groups"
+	// EdgeGroupMemberships holds the string denoting the group_memberships edge name in mutations.
+	EdgeGroupMemberships = "group_memberships"
+	// EdgeGroupJoinRequests holds the string denoting the group_join_requests edge name in mutations.
+	EdgeGroupJoinRequests = "group_join_requests"
+	// EdgeSentFriendRequests holds the string denoting the sent_friend_requests edge name in mutations.
+	EdgeSentFriendRequests = "sent_friend_requests"
+	// EdgeReceivedFriendRequests holds the string denoting the received_friend_requests edge name in mutations.
+	EdgeReceivedFriendRequests = "received_friend_requests"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// MessagesTable is the table that holds the messages relation/edge.
@@ -43,6 +65,55 @@ const (
 	ParticipationsInverseTable = "conversation_participants"
 	// ParticipationsColumn is the table column denoting the participations relation/edge.
 	ParticipationsColumn = "user_id"
+	// DmAsUser1Table is the table that holds the dm_as_user1 relation/edge.
+	DmAsUser1Table = "direct_conversations"
+	// DmAsUser1InverseTable is the table name for the DirectConversation entity.
+	// It exists in this package in order to avoid circular dependency with the "directconversation" package.
+	DmAsUser1InverseTable = "direct_conversations"
+	// DmAsUser1Column is the table column denoting the dm_as_user1 relation/edge.
+	DmAsUser1Column = "user1_id"
+	// DmAsUser2Table is the table that holds the dm_as_user2 relation/edge.
+	DmAsUser2Table = "direct_conversations"
+	// DmAsUser2InverseTable is the table name for the DirectConversation entity.
+	// It exists in this package in order to avoid circular dependency with the "directconversation" package.
+	DmAsUser2InverseTable = "direct_conversations"
+	// DmAsUser2Column is the table column denoting the dm_as_user2 relation/edge.
+	DmAsUser2Column = "user2_id"
+	// OwnedGroupsTable is the table that holds the owned_groups relation/edge.
+	OwnedGroupsTable = "groups"
+	// OwnedGroupsInverseTable is the table name for the Group entity.
+	// It exists in this package in order to avoid circular dependency with the "group" package.
+	OwnedGroupsInverseTable = "groups"
+	// OwnedGroupsColumn is the table column denoting the owned_groups relation/edge.
+	OwnedGroupsColumn = "owner_id"
+	// GroupMembershipsTable is the table that holds the group_memberships relation/edge.
+	GroupMembershipsTable = "group_members"
+	// GroupMembershipsInverseTable is the table name for the GroupMember entity.
+	// It exists in this package in order to avoid circular dependency with the "groupmember" package.
+	GroupMembershipsInverseTable = "group_members"
+	// GroupMembershipsColumn is the table column denoting the group_memberships relation/edge.
+	GroupMembershipsColumn = "user_id"
+	// GroupJoinRequestsTable is the table that holds the group_join_requests relation/edge.
+	GroupJoinRequestsTable = "group_join_requests"
+	// GroupJoinRequestsInverseTable is the table name for the GroupJoinRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "groupjoinrequest" package.
+	GroupJoinRequestsInverseTable = "group_join_requests"
+	// GroupJoinRequestsColumn is the table column denoting the group_join_requests relation/edge.
+	GroupJoinRequestsColumn = "user_id"
+	// SentFriendRequestsTable is the table that holds the sent_friend_requests relation/edge.
+	SentFriendRequestsTable = "friend_requests"
+	// SentFriendRequestsInverseTable is the table name for the FriendRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "friendrequest" package.
+	SentFriendRequestsInverseTable = "friend_requests"
+	// SentFriendRequestsColumn is the table column denoting the sent_friend_requests relation/edge.
+	SentFriendRequestsColumn = "from_user_id"
+	// ReceivedFriendRequestsTable is the table that holds the received_friend_requests relation/edge.
+	ReceivedFriendRequestsTable = "friend_requests"
+	// ReceivedFriendRequestsInverseTable is the table name for the FriendRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "friendrequest" package.
+	ReceivedFriendRequestsInverseTable = "friend_requests"
+	// ReceivedFriendRequestsColumn is the table column denoting the received_friend_requests relation/edge.
+	ReceivedFriendRequestsColumn = "to_user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -51,6 +122,10 @@ var Columns = []string{
 	FieldUsername,
 	FieldPasswordHash,
 	FieldEmail,
+	FieldBio,
+	FieldAvatarURL,
+	FieldInterests,
+	FieldVisibility,
 	FieldCreatedAt,
 }
 
@@ -71,6 +146,8 @@ var (
 	PasswordHashValidator func(string) error
 	// EmailValidator is a validator for the "email" field. It is called by the builders before save.
 	EmailValidator func(string) error
+	// BioValidator is a validator for the "bio" field. It is called by the builders before save.
+	BioValidator func(string) error
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultID holds the default value on creation for the "id" field.
@@ -98,6 +175,16 @@ func ByPasswordHash(opts ...sql.OrderTermOption) OrderOption {
 // ByEmail orders the results by the email field.
 func ByEmail(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEmail, opts...).ToFunc()
+}
+
+// ByBio orders the results by the bio field.
+func ByBio(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBio, opts...).ToFunc()
+}
+
+// ByAvatarURL orders the results by the avatar_url field.
+func ByAvatarURL(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAvatarURL, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.
@@ -132,6 +219,104 @@ func ByParticipations(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newParticipationsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByDmAsUser1Count orders the results by dm_as_user1 count.
+func ByDmAsUser1Count(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newDmAsUser1Step(), opts...)
+	}
+}
+
+// ByDmAsUser1 orders the results by dm_as_user1 terms.
+func ByDmAsUser1(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newDmAsUser1Step(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByDmAsUser2Count orders the results by dm_as_user2 count.
+func ByDmAsUser2Count(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newDmAsUser2Step(), opts...)
+	}
+}
+
+// ByDmAsUser2 orders the results by dm_as_user2 terms.
+func ByDmAsUser2(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newDmAsUser2Step(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByOwnedGroupsCount orders the results by owned_groups count.
+func ByOwnedGroupsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newOwnedGroupsStep(), opts...)
+	}
+}
+
+// ByOwnedGroups orders the results by owned_groups terms.
+func ByOwnedGroups(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newOwnedGroupsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByGroupMembershipsCount orders the results by group_memberships count.
+func ByGroupMembershipsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newGroupMembershipsStep(), opts...)
+	}
+}
+
+// ByGroupMemberships orders the results by group_memberships terms.
+func ByGroupMemberships(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newGroupMembershipsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByGroupJoinRequestsCount orders the results by group_join_requests count.
+func ByGroupJoinRequestsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newGroupJoinRequestsStep(), opts...)
+	}
+}
+
+// ByGroupJoinRequests orders the results by group_join_requests terms.
+func ByGroupJoinRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newGroupJoinRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// BySentFriendRequestsCount orders the results by sent_friend_requests count.
+func BySentFriendRequestsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newSentFriendRequestsStep(), opts...)
+	}
+}
+
+// BySentFriendRequests orders the results by sent_friend_requests terms.
+func BySentFriendRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSentFriendRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByReceivedFriendRequestsCount orders the results by received_friend_requests count.
+func ByReceivedFriendRequestsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newReceivedFriendRequestsStep(), opts...)
+	}
+}
+
+// ByReceivedFriendRequests orders the results by received_friend_requests terms.
+func ByReceivedFriendRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newReceivedFriendRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newMessagesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -144,5 +329,54 @@ func newParticipationsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(ParticipationsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, ParticipationsTable, ParticipationsColumn),
+	)
+}
+func newDmAsUser1Step() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(DmAsUser1InverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, DmAsUser1Table, DmAsUser1Column),
+	)
+}
+func newDmAsUser2Step() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(DmAsUser2InverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, DmAsUser2Table, DmAsUser2Column),
+	)
+}
+func newOwnedGroupsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(OwnedGroupsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, OwnedGroupsTable, OwnedGroupsColumn),
+	)
+}
+func newGroupMembershipsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(GroupMembershipsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, GroupMembershipsTable, GroupMembershipsColumn),
+	)
+}
+func newGroupJoinRequestsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(GroupJoinRequestsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, GroupJoinRequestsTable, GroupJoinRequestsColumn),
+	)
+}
+func newSentFriendRequestsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SentFriendRequestsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, SentFriendRequestsTable, SentFriendRequestsColumn),
+	)
+}
+func newReceivedFriendRequestsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ReceivedFriendRequestsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, ReceivedFriendRequestsTable, ReceivedFriendRequestsColumn),
 	)
 }

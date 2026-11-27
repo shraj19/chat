@@ -12,6 +12,21 @@ type Conversation func(*sql.Selector)
 // ConversationParticipant is the predicate function for conversationparticipant builders.
 type ConversationParticipant func(*sql.Selector)
 
+// DirectConversation is the predicate function for directconversation builders.
+type DirectConversation func(*sql.Selector)
+
+// FriendRequest is the predicate function for friendrequest builders.
+type FriendRequest func(*sql.Selector)
+
+// Group is the predicate function for group builders.
+type Group func(*sql.Selector)
+
+// GroupJoinRequest is the predicate function for groupjoinrequest builders.
+type GroupJoinRequest func(*sql.Selector)
+
+// GroupMember is the predicate function for groupmember builders.
+type GroupMember func(*sql.Selector)
+
 // Message is the predicate function for message builders.
 type Message func(*sql.Selector)
 

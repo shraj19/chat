@@ -16,6 +16,16 @@ type Tx struct {
 	Conversation *ConversationClient
 	// ConversationParticipant is the client for interacting with the ConversationParticipant builders.
 	ConversationParticipant *ConversationParticipantClient
+	// DirectConversation is the client for interacting with the DirectConversation builders.
+	DirectConversation *DirectConversationClient
+	// FriendRequest is the client for interacting with the FriendRequest builders.
+	FriendRequest *FriendRequestClient
+	// Group is the client for interacting with the Group builders.
+	Group *GroupClient
+	// GroupJoinRequest is the client for interacting with the GroupJoinRequest builders.
+	GroupJoinRequest *GroupJoinRequestClient
+	// GroupMember is the client for interacting with the GroupMember builders.
+	GroupMember *GroupMemberClient
 	// Message is the client for interacting with the Message builders.
 	Message *MessageClient
 	// User is the client for interacting with the User builders.
@@ -153,6 +163,11 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.Conversation = NewConversationClient(tx.config)
 	tx.ConversationParticipant = NewConversationParticipantClient(tx.config)
+	tx.DirectConversation = NewDirectConversationClient(tx.config)
+	tx.FriendRequest = NewFriendRequestClient(tx.config)
+	tx.Group = NewGroupClient(tx.config)
+	tx.GroupJoinRequest = NewGroupJoinRequestClient(tx.config)
+	tx.GroupMember = NewGroupMemberClient(tx.config)
 	tx.Message = NewMessageClient(tx.config)
 	tx.User = NewUserClient(tx.config)
 }

@@ -4,6 +4,7 @@ package ent
 
 import (
 	"chat-v2/internal/domain/ent/user"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -24,6 +25,14 @@ type User struct {
 	PasswordHash string `json:"-"`
 	// Email holds the value of the "email" field.
 	Email string `json:"email,omitempty"`
+	// Bio holds the value of the "bio" field.
+	Bio *string `json:"bio,omitempty"`
+	// AvatarURL holds the value of the "avatar_url" field.
+	AvatarURL *string `json:"avatar_url,omitempty"`
+	// Interests holds the value of the "interests" field.
+	Interests []string `json:"interests,omitempty"`
+	// Visibility holds the value of the "visibility" field.
+	Visibility map[string]string `json:"visibility,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -38,9 +47,23 @@ type UserEdges struct {
 	Messages []*Message `json:"messages,omitempty"`
 	// Participations holds the value of the participations edge.
 	Participations []*ConversationParticipant `json:"participations,omitempty"`
+	// DmAsUser1 holds the value of the dm_as_user1 edge.
+	DmAsUser1 []*DirectConversation `json:"dm_as_user1,omitempty"`
+	// DmAsUser2 holds the value of the dm_as_user2 edge.
+	DmAsUser2 []*DirectConversation `json:"dm_as_user2,omitempty"`
+	// OwnedGroups holds the value of the owned_groups edge.
+	OwnedGroups []*Group `json:"owned_groups,omitempty"`
+	// GroupMemberships holds the value of the group_memberships edge.
+	GroupMemberships []*GroupMember `json:"group_memberships,omitempty"`
+	// GroupJoinRequests holds the value of the group_join_requests edge.
+	GroupJoinRequests []*GroupJoinRequest `json:"group_join_requests,omitempty"`
+	// SentFriendRequests holds the value of the sent_friend_requests edge.
+	SentFriendRequests []*FriendRequest `json:"sent_friend_requests,omitempty"`
+	// ReceivedFriendRequests holds the value of the received_friend_requests edge.
+	ReceivedFriendRequests []*FriendRequest `json:"received_friend_requests,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [9]bool
 }
 
 // MessagesOrErr returns the Messages value or an error if the edge
@@ -61,12 +84,77 @@ func (e UserEdges) ParticipationsOrErr() ([]*ConversationParticipant, error) {
 	return nil, &NotLoadedError{edge: "participations"}
 }
 
+// DmAsUser1OrErr returns the DmAsUser1 value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) DmAsUser1OrErr() ([]*DirectConversation, error) {
+	if e.loadedTypes[2] {
+		return e.DmAsUser1, nil
+	}
+	return nil, &NotLoadedError{edge: "dm_as_user1"}
+}
+
+// DmAsUser2OrErr returns the DmAsUser2 value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) DmAsUser2OrErr() ([]*DirectConversation, error) {
+	if e.loadedTypes[3] {
+		return e.DmAsUser2, nil
+	}
+	return nil, &NotLoadedError{edge: "dm_as_user2"}
+}
+
+// OwnedGroupsOrErr returns the OwnedGroups value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) OwnedGroupsOrErr() ([]*Group, error) {
+	if e.loadedTypes[4] {
+		return e.OwnedGroups, nil
+	}
+	return nil, &NotLoadedError{edge: "owned_groups"}
+}
+
+// GroupMembershipsOrErr returns the GroupMemberships value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) GroupMembershipsOrErr() ([]*GroupMember, error) {
+	if e.loadedTypes[5] {
+		return e.GroupMemberships, nil
+	}
+	return nil, &NotLoadedError{edge: "group_memberships"}
+}
+
+// GroupJoinRequestsOrErr returns the GroupJoinRequests value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) GroupJoinRequestsOrErr() ([]*GroupJoinRequest, error) {
+	if e.loadedTypes[6] {
+		return e.GroupJoinRequests, nil
+	}
+	return nil, &NotLoadedError{edge: "group_join_requests"}
+}
+
+// SentFriendRequestsOrErr returns the SentFriendRequests value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) SentFriendRequestsOrErr() ([]*FriendRequest, error) {
+	if e.loadedTypes[7] {
+		return e.SentFriendRequests, nil
+	}
+	return nil, &NotLoadedError{edge: "sent_friend_requests"}
+}
+
+// ReceivedFriendRequestsOrErr returns the ReceivedFriendRequests value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) ReceivedFriendRequestsOrErr() ([]*FriendRequest, error) {
+	if e.loadedTypes[8] {
+		return e.ReceivedFriendRequests, nil
+	}
+	return nil, &NotLoadedError{edge: "received_friend_requests"}
+}
+
 // scanValues returns the types for scanning values from sql.Rows.
 func (*User) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case user.FieldUsername, user.FieldPasswordHash, user.FieldEmail:
+		case user.FieldInterests, user.FieldVisibility:
+			values[i] = new([]byte)
+		case user.FieldUsername, user.FieldPasswordHash, user.FieldEmail, user.FieldBio, user.FieldAvatarURL:
 			values[i] = new(sql.NullString)
 		case user.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -111,6 +199,36 @@ func (_m *User) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Email = value.String
 			}
+		case user.FieldBio:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bio", values[i])
+			} else if value.Valid {
+				_m.Bio = new(string)
+				*_m.Bio = value.String
+			}
+		case user.FieldAvatarURL:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field avatar_url", values[i])
+			} else if value.Valid {
+				_m.AvatarURL = new(string)
+				*_m.AvatarURL = value.String
+			}
+		case user.FieldInterests:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field interests", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Interests); err != nil {
+					return fmt.Errorf("unmarshal field interests: %w", err)
+				}
+			}
+		case user.FieldVisibility:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field visibility", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Visibility); err != nil {
+					return fmt.Errorf("unmarshal field visibility: %w", err)
+				}
+			}
 		case user.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -138,6 +256,41 @@ func (_m *User) QueryMessages() *MessageQuery {
 // QueryParticipations queries the "participations" edge of the User entity.
 func (_m *User) QueryParticipations() *ConversationParticipantQuery {
 	return NewUserClient(_m.config).QueryParticipations(_m)
+}
+
+// QueryDmAsUser1 queries the "dm_as_user1" edge of the User entity.
+func (_m *User) QueryDmAsUser1() *DirectConversationQuery {
+	return NewUserClient(_m.config).QueryDmAsUser1(_m)
+}
+
+// QueryDmAsUser2 queries the "dm_as_user2" edge of the User entity.
+func (_m *User) QueryDmAsUser2() *DirectConversationQuery {
+	return NewUserClient(_m.config).QueryDmAsUser2(_m)
+}
+
+// QueryOwnedGroups queries the "owned_groups" edge of the User entity.
+func (_m *User) QueryOwnedGroups() *GroupQuery {
+	return NewUserClient(_m.config).QueryOwnedGroups(_m)
+}
+
+// QueryGroupMemberships queries the "group_memberships" edge of the User entity.
+func (_m *User) QueryGroupMemberships() *GroupMemberQuery {
+	return NewUserClient(_m.config).QueryGroupMemberships(_m)
+}
+
+// QueryGroupJoinRequests queries the "group_join_requests" edge of the User entity.
+func (_m *User) QueryGroupJoinRequests() *GroupJoinRequestQuery {
+	return NewUserClient(_m.config).QueryGroupJoinRequests(_m)
+}
+
+// QuerySentFriendRequests queries the "sent_friend_requests" edge of the User entity.
+func (_m *User) QuerySentFriendRequests() *FriendRequestQuery {
+	return NewUserClient(_m.config).QuerySentFriendRequests(_m)
+}
+
+// QueryReceivedFriendRequests queries the "received_friend_requests" edge of the User entity.
+func (_m *User) QueryReceivedFriendRequests() *FriendRequestQuery {
+	return NewUserClient(_m.config).QueryReceivedFriendRequests(_m)
 }
 
 // Update returns a builder for updating this User.
@@ -170,6 +323,22 @@ func (_m *User) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("email=")
 	builder.WriteString(_m.Email)
+	builder.WriteString(", ")
+	if v := _m.Bio; v != nil {
+		builder.WriteString("bio=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.AvatarURL; v != nil {
+		builder.WriteString("avatar_url=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("interests=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Interests))
+	builder.WriteString(", ")
+	builder.WriteString("visibility=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Visibility))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
