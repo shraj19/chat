@@ -24,6 +24,7 @@ import (
 	"chat-v2/internal/storage/postgres"
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/user"
+	"chat-v2/internal/storage/mongo"
 )
 
 func main() {
@@ -61,13 +62,38 @@ func main() {
 		logger.Info("Redis connected", "addr", cfg.RedisAddr, "db", cfg.RedisDB, "tls", cfg.RedisTLS)
 	}
 
+	// connect to MongoDB
+	var mongoClient *mongo.Client
+	mongoClient, err = mongo.NewClient(cfg.MongoURI, cfg.MongoDBName)
+	if err != nil {
+		if cfg.Env == "production" {
+			log.Fatalf("MongoDB required in production: %v", err)
+		}
+		logger.Warn("MongoDB unavailable, new DM/Group APIs won't work", "error", err)
+	} else {
+		defer mongoClient.Close(context.Background())
+		logger.Info("MongoDB connected", "db", cfg.MongoDBName)
+	}
+
 	// Init stores
 	presenceStore := redis.NewPresenceStore(redisClient)
 
 	// Init repositories
 	userRepo := user.NewRepository(db)
 	convRepo := conversation.NewRepository(db)
-	msgRepo := message.NewRepository(db)
+	
+	// Legacy Ent-based message repo (used by existing service/handler)
+	msgRepoLegacy := message.NewRepository(db)
+	
+	// New MongoDB message repo (for new DM/Group APIs)
+	if mongoClient != nil {
+		mongoMsgRepo := message.NewMongoRepository(mongoClient)
+		idxCtx, idxCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := mongoMsgRepo.EnsureIndexes(idxCtx); err != nil {
+			logger.Warn("Failed to ensure MongoDB message indexes", "error", err)
+		}
+		idxCancel()
+	}
 
 	// Init JWT
 	jwtMaker, err := auth.NewJWTMaker(cfg.JWTSecret)
@@ -111,13 +137,13 @@ func main() {
 	if redisClient != nil {
 		dedup = redis.NewDedupChecker(redisClient)
 	}
-	msgService := message.NewService(msgRepo, participantCache, publisher, dedup)
+	msgService := message.NewService(msgRepoLegacy, participantCache, publisher, dedup)
 	cachedMsgService := message.NewCachedService(msgService, msgCache)
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
 	convHandler := conversation.NewHandler(convRepo, userRepo, presenceStore, participantCache)
-	msgHandler := message.NewHandler(msgRepo, participantCache, msgCache)
+	msgHandler := message.NewHandler(msgRepoLegacy, participantCache, msgCache)
 	wsHandler := realtime.NewHandler(hub, convRepo, participantCache, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
 	// Setup routes
