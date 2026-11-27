@@ -3,6 +3,7 @@
 # Services:
 #   - app:        Go backend (rebuilds from source)
 #   - postgres:   Database
+#   - mongodb:    Message storage
 #   - redis:      Cache + presence
 #   - prometheus: Metrics collection (scrapes app every 15s)
 #   - loki:       Log aggregation (receives logs from promtail)
@@ -28,6 +29,18 @@ services:
       timeout: 3s
       retries: 5
 
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   redis:
     image: redis:7-alpine
     ports:
@@ -47,11 +60,15 @@ services:
     environment:
       - ENV=development
       - DB_SOURCE=postgres://relay:relay@postgres:5432/relay?sslmode=disable
+      - MONGO_URI=mongodb://mongodb:27017
+      - MONGO_DB_NAME=relay
       - REDIS_ADDR=redis:6379
       - JWT_SECRET=local-dev-secret-must-be-32-chars-minimum
       - WS_ALLOWED_ORIGINS=http://localhost:3001,http://localhost:5173
     depends_on:
       postgres:
+        condition: service_healthy
+      mongodb:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -103,6 +120,7 @@ services:
 
 volumes:
   postgres-data:
+  mongo-data:
   prometheus-data:
   grafana-data:
   loki-data:

@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
-	pg.Container.Terminate(ctx)
+	_ = pg.Close(ctx)
 	os.Exit(code)
 }
 

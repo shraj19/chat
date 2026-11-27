@@ -37,13 +37,15 @@ func (m *mockPublisher) Publish(ctx context.Context, msg *message.OutMessage) er
 }
 
 type mockMessageCreator struct {
-	err error
+	created int
+	err     error
 }
 
 func (m *mockMessageCreator) Create(ctx context.Context, conversationID, senderID uuid.UUID, content string) (*ent.Message, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
+	m.created++
 	return &ent.Message{
 		ID:             uuid.New(),
 		ConversationID: conversationID,
@@ -51,6 +53,15 @@ func (m *mockMessageCreator) Create(ctx context.Context, conversationID, senderI
 		Content:        content,
 		CreatedAt:      time.Now(),
 	}, nil
+}
+
+type mockDedupChecker struct {
+	isDup bool
+	err   error
+}
+
+func (m *mockDedupChecker) IsDuplicate(ctx context.Context, clientID string) (bool, error) {
+	return m.isDup, m.err
 }
 
 type mockMessageRepo struct {
@@ -145,15 +156,112 @@ func TestService_Create_InvalidInputs(t *testing.T) {
 	}
 }
 
-func TestService_Create_NotParticipant(t *testing.T) {
-	// This test verifies the participant check logic without needing DB
-	// The service uses convRepo.IsParticipant when participantCache is nil
+func TestService_Create_Success(t *testing.T) {
+	pub := &mockPublisher{}
+	creator := &mockMessageCreator{}
+	svc := message.NewService(
+		creator,
+		&mockParticipantChecker{isParticipant: true},
+		pub,
+		&mockDedupChecker{isDup: false},
+	)
 
-	// We can't easily inject a mock convRepo since it's a concrete type,
-	// but we can verify the error type is correct by code inspection.
-	// For now, document this as a limitation.
-	t.Log("Participant check tested via integration tests (requires DB)")
-	t.Log("Service correctly returns ErrNotParticipant when user is not in conversation")
+	userID := uuid.New()
+	convID := uuid.New()
+	out, err := svc.Create(context.Background(), userID, convID, "hello", "alice", "cid-1")
+	if err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+	if creator.created != 1 {
+		t.Errorf("creator.created = %d, want 1", creator.created)
+	}
+	if len(pub.published) != 1 || pub.published[0].ID != out.ID {
+		t.Errorf("expected 1 published message matching output ID")
+	}
+	if out.SenderUsername != "alice" || out.Content != "hello" {
+		t.Errorf("unexpected out message: %+v", out)
+	}
+}
+
+func TestService_Create_NotParticipant(t *testing.T) {
+	pub := &mockPublisher{}
+	creator := &mockMessageCreator{}
+	svc := message.NewService(
+		creator,
+		&mockParticipantChecker{isParticipant: false},
+		pub,
+		nil,
+	)
+
+	_, err := svc.Create(context.Background(), uuid.New(), uuid.New(), "hello", "alice", "")
+	if !errors.Is(err, message.ErrNotParticipant) {
+		t.Errorf("Create() error = %v, want ErrNotParticipant", err)
+	}
+	if creator.created != 0 || len(pub.published) != 0 {
+		t.Errorf("expected no DB create or publish for non-participant")
+	}
+}
+
+func TestService_Create_DuplicateClientID(t *testing.T) {
+	pub := &mockPublisher{}
+	creator := &mockMessageCreator{}
+	svc := message.NewService(
+		creator,
+		&mockParticipantChecker{isParticipant: true},
+		pub,
+		&mockDedupChecker{isDup: true},
+	)
+
+	_, err := svc.Create(context.Background(), uuid.New(), uuid.New(), "hello", "alice", "dup-1")
+	if !errors.Is(err, message.ErrDuplicateMessage) {
+		t.Errorf("Create() error = %v, want ErrDuplicateMessage", err)
+	}
+	if creator.created != 0 || len(pub.published) != 0 {
+		t.Errorf("expected no DB create or publish for duplicate client_id")
+	}
+}
+
+func TestService_Create_PublisherErrorDoesNotFailPersistence(t *testing.T) {
+	svc := message.NewService(
+		&mockMessageCreator{},
+		&mockParticipantChecker{isParticipant: true},
+		&mockPublisher{err: errors.New("redis down")},
+		nil,
+	)
+
+	out, err := svc.Create(context.Background(), uuid.New(), uuid.New(), "hello", "alice", "")
+	if err != nil {
+		t.Fatalf("Create() should succeed when publish fails, got error: %v", err)
+	}
+	if out == nil || out.Content != "hello" {
+		t.Errorf("unexpected out message: %+v", out)
+	}
+}
+
+func TestCachedService_Create_WritesThroughToCache(t *testing.T) {
+	memCache := message.NewMemoryCache(5 * time.Minute)
+	svc := message.NewService(
+		&mockMessageCreator{},
+		&mockParticipantChecker{isParticipant: true},
+		&mockPublisher{},
+		nil,
+	)
+	cached := message.NewCachedService(svc, memCache)
+
+	convID := uuid.New()
+	userID := uuid.New()
+	out, err := cached.Create(context.Background(), userID, convID, "cached msg", "alice", "")
+	if err != nil {
+		t.Fatalf("CachedService.Create() error: %v", err)
+	}
+
+	got, err := memCache.GetRecent(context.Background(), convID)
+	if err != nil {
+		t.Fatalf("GetRecent() error: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != out.ID {
+		t.Errorf("expected cached message ID %v, got %+v", out.ID, got)
+	}
 }
 
 func TestOutMessage_Fields(t *testing.T) {
