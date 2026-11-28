@@ -19,8 +19,8 @@ type DirectConversation struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID uuid.UUID `json:"id,omitempty"`
-	// Type holds the value of the "type" field.
-	Type directconversation.Type `json:"type,omitempty"`
+	// ChatType holds the value of the "chat_type" field.
+	ChatType directconversation.ChatType `json:"chat_type,omitempty"`
 	// User1ID holds the value of the "user1_id" field.
 	User1ID uuid.UUID `json:"user1_id,omitempty"`
 	// User2ID holds the value of the "user2_id" field.
@@ -89,7 +89,7 @@ func (*DirectConversation) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case directconversation.FieldConvertedToDm:
 			values[i] = new(sql.NullBool)
-		case directconversation.FieldType, directconversation.FieldUser1Alias, directconversation.FieldUser2Alias, directconversation.FieldLastMessageContent:
+		case directconversation.FieldChatType, directconversation.FieldUser1Alias, directconversation.FieldUser2Alias, directconversation.FieldLastMessageContent:
 			values[i] = new(sql.NullString)
 		case directconversation.FieldExpiresAt, directconversation.FieldLastMessageAt, directconversation.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -116,11 +116,11 @@ func (_m *DirectConversation) assignValues(columns []string, values []any) error
 			} else if value != nil {
 				_m.ID = *value
 			}
-		case directconversation.FieldType:
+		case directconversation.FieldChatType:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field type", values[i])
+				return fmt.Errorf("unexpected type %T for field chat_type", values[i])
 			} else if value.Valid {
-				_m.Type = directconversation.Type(value.String)
+				_m.ChatType = directconversation.ChatType(value.String)
 			}
 		case directconversation.FieldUser1ID:
 			if value, ok := values[i].(*uuid.UUID); !ok {
@@ -234,8 +234,8 @@ func (_m *DirectConversation) String() string {
 	var builder strings.Builder
 	builder.WriteString("DirectConversation(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	builder.WriteString("type=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Type))
+	builder.WriteString("chat_type=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ChatType))
 	builder.WriteString(", ")
 	builder.WriteString("user1_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.User1ID))

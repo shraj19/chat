@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"entgo.io/ent"
-	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -22,7 +21,10 @@ func (DirectConversation) Fields() []ent.Field {
 		field.UUID("id", uuid.UUID{}).Default(uuid.New).Immutable(),
 
 		// Type of 1:1 conversation
-		field.Enum("type").Values("dm", "random", "interest").Default("dm"),
+		// - dm: permanent DM (after accepting friend request)
+		// - random: ephemeral random chat (anonymous, expires)
+		// - interest: ephemeral interest-matched chat (anonymous, expires)
+		field.Enum("chat_type").Values("dm", "random", "interest").Default("dm"),
 
 		// The two participants
 		field.UUID("user1_id", uuid.UUID{}),
@@ -66,15 +68,17 @@ func (DirectConversation) Edges() []ent.Edge {
 // Indexes of the DirectConversation.
 func (DirectConversation) Indexes() []ent.Index {
 	return []ent.Index{
-		// Ensure unique DM between two users (only for type='dm')
-		// user1_id should always be < user2_id (enforced in app logic)
-		index.Fields("user1_id", "user2_id").
-			Unique().
-			Annotations(entsql.IndexWhere("type = 'dm'")),
+		// Allow one of each type between two users:
+		// - One dm (permanent)
+		// - One random (ephemeral)
+		// - One interest (ephemeral)
+		// This means a user can have both an ephemeral chat AND a DM with the same person
+		index.Fields("user1_id", "user2_id", "chat_type").
+			Unique(),
 
-		// For listing user's conversations
-		index.Fields("user1_id"),
-		index.Fields("user2_id"),
+		// For listing user's conversations (by type)
+		index.Fields("user1_id", "chat_type"),
+		index.Fields("user2_id", "chat_type"),
 
 		// For sorting by recent activity
 		index.Fields("last_message_at"),

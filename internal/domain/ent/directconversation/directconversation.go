@@ -16,8 +16,8 @@ const (
 	Label = "direct_conversation"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
-	// FieldType holds the string denoting the type field in the database.
-	FieldType = "type"
+	// FieldChatType holds the string denoting the chat_type field in the database.
+	FieldChatType = "chat_type"
 	// FieldUser1ID holds the string denoting the user1_id field in the database.
 	FieldUser1ID = "user1_id"
 	// FieldUser2ID holds the string denoting the user2_id field in the database.
@@ -63,7 +63,7 @@ const (
 // Columns holds all SQL columns for directconversation fields.
 var Columns = []string{
 	FieldID,
-	FieldType,
+	FieldChatType,
 	FieldUser1ID,
 	FieldUser2ID,
 	FieldUser1Alias,
@@ -95,30 +95,30 @@ var (
 	DefaultID func() uuid.UUID
 )
 
-// Type defines the type for the "type" enum field.
-type Type string
+// ChatType defines the type for the "chat_type" enum field.
+type ChatType string
 
-// TypeDm is the default value of the Type enum.
-const DefaultType = TypeDm
+// ChatTypeDm is the default value of the ChatType enum.
+const DefaultChatType = ChatTypeDm
 
-// Type values.
+// ChatType values.
 const (
-	TypeDm       Type = "dm"
-	TypeRandom   Type = "random"
-	TypeInterest Type = "interest"
+	ChatTypeDm       ChatType = "dm"
+	ChatTypeRandom   ChatType = "random"
+	ChatTypeInterest ChatType = "interest"
 )
 
-func (_type Type) String() string {
-	return string(_type)
+func (ct ChatType) String() string {
+	return string(ct)
 }
 
-// TypeValidator is a validator for the "type" field enum values. It is called by the builders before save.
-func TypeValidator(_type Type) error {
-	switch _type {
-	case TypeDm, TypeRandom, TypeInterest:
+// ChatTypeValidator is a validator for the "chat_type" field enum values. It is called by the builders before save.
+func ChatTypeValidator(ct ChatType) error {
+	switch ct {
+	case ChatTypeDm, ChatTypeRandom, ChatTypeInterest:
 		return nil
 	default:
-		return fmt.Errorf("directconversation: invalid enum value for type field: %q", _type)
+		return fmt.Errorf("directconversation: invalid enum value for chat_type field: %q", ct)
 	}
 }
 
@@ -130,9 +130,9 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
-// ByType orders the results by the type field.
-func ByType(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldType, opts...).ToFunc()
+// ByChatType orders the results by the chat_type field.
+func ByChatType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldChatType, opts...).ToFunc()
 }
 
 // ByUser1ID orders the results by the user1_id field.

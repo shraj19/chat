@@ -106,24 +106,24 @@ func CreatedAt(v time.Time) predicate.DirectConversation {
 	return predicate.DirectConversation(sql.FieldEQ(FieldCreatedAt, v))
 }
 
-// TypeEQ applies the EQ predicate on the "type" field.
-func TypeEQ(v Type) predicate.DirectConversation {
-	return predicate.DirectConversation(sql.FieldEQ(FieldType, v))
+// ChatTypeEQ applies the EQ predicate on the "chat_type" field.
+func ChatTypeEQ(v ChatType) predicate.DirectConversation {
+	return predicate.DirectConversation(sql.FieldEQ(FieldChatType, v))
 }
 
-// TypeNEQ applies the NEQ predicate on the "type" field.
-func TypeNEQ(v Type) predicate.DirectConversation {
-	return predicate.DirectConversation(sql.FieldNEQ(FieldType, v))
+// ChatTypeNEQ applies the NEQ predicate on the "chat_type" field.
+func ChatTypeNEQ(v ChatType) predicate.DirectConversation {
+	return predicate.DirectConversation(sql.FieldNEQ(FieldChatType, v))
 }
 
-// TypeIn applies the In predicate on the "type" field.
-func TypeIn(vs ...Type) predicate.DirectConversation {
-	return predicate.DirectConversation(sql.FieldIn(FieldType, vs...))
+// ChatTypeIn applies the In predicate on the "chat_type" field.
+func ChatTypeIn(vs ...ChatType) predicate.DirectConversation {
+	return predicate.DirectConversation(sql.FieldIn(FieldChatType, vs...))
 }
 
-// TypeNotIn applies the NotIn predicate on the "type" field.
-func TypeNotIn(vs ...Type) predicate.DirectConversation {
-	return predicate.DirectConversation(sql.FieldNotIn(FieldType, vs...))
+// ChatTypeNotIn applies the NotIn predicate on the "chat_type" field.
+func ChatTypeNotIn(vs ...ChatType) predicate.DirectConversation {
+	return predicate.DirectConversation(sql.FieldNotIn(FieldChatType, vs...))
 }
 
 // User1IDEQ applies the EQ predicate on the "user1_id" field.
