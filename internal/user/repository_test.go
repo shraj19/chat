@@ -1,16 +1,17 @@
-package user_test
+package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/testutil"
-	"chat-v2/internal/user"
 )
 
 var testDSN string
@@ -49,11 +50,11 @@ func requireDB(t *testing.T) {
 	}
 }
 
-func setupRepo(t *testing.T) (*user.Repository, *ent.Client) {
+func setupRepo(t *testing.T) (*Repository, *ent.Client) {
 	t.Helper()
 	requireDB(t)
 	client := testutil.NewEntClient(t, testDSN)
-	repo := user.NewRepository(client)
+	repo := NewRepository(client)
 
 	t.Cleanup(func() {
 		testutil.CleanupEntData(context.Background(), client)
@@ -98,13 +99,13 @@ func TestCreate_Duplicate(t *testing.T) {
 			name:    "duplicate username",
 			first:   [3]string{"bob", "hash1", "bob@example.com"},
 			second:  [3]string{"bob", "hash2", "bob2@example.com"},
-			wantErr: user.ErrUserExists,
+			wantErr: ErrUserExists,
 		},
 		{
 			name:    "duplicate email",
 			first:   [3]string{"user1", "hash1", "same@example.com"},
 			second:  [3]string{"user2", "hash2", "same@example.com"},
-			wantErr: user.ErrUserExists,
+			wantErr: ErrUserExists,
 		},
 	}
 
@@ -300,4 +301,244 @@ func TestSearch_InvalidLimit_DefaultsTo10(t *testing.T) {
 	if len(results) > 10 {
 		t.Errorf("Search() returned %d results, should cap at 10 for invalid limit", len(results))
 	}
+}
+
+func TestGetByIDs(t *testing.T) {
+	repo, _ := setupRepo(t)
+	ctx := context.Background()
+
+	u1, err := repo.Create(ctx, "henry", "hash", "henry@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u2, err := repo.Create(ctx, "jane", "hash", "jane@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u3, err := repo.Create(ctx, "john", "hash", "john@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name      string
+		ids       []uuid.UUID
+		wantCount int
+		wantNil   bool
+	}{
+		{"single user", []uuid.UUID{u1.ID}, 1, false},
+		{"multiple users", []uuid.UUID{u1.ID, u2.ID}, 2, false},
+		{"non-existent user", []uuid.UUID{uuid.New()}, 0, false},
+		{"mixed existing and non-existent", []uuid.UUID{u3.ID, uuid.New()}, 1, false},
+		{"empty ids", nil, 0, true},
+		{"duplicate ids", []uuid.UUID{u1.ID, u1.ID}, 1, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results, err := repo.GetByIDs(ctx, tt.ids)
+			if err != nil {
+				t.Fatalf("GetByIDs() error: %v", err)
+			}
+
+			if tt.wantNil {
+				if results != nil {
+					t.Errorf("expected nil, got %v", results)
+				}
+				return
+			}
+
+			if len(results) != tt.wantCount {
+				t.Errorf("result count = %d, want %d", len(results), tt.wantCount)
+			}
+		})
+	}
+}
+
+func TestUpdateProfile(t *testing.T) {
+	repo, _ := setupRepo(t)
+	ctx := context.Background()
+
+	u, err := repo.Create(ctx, "alice", "hash", "alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		input   UpdateProfileInput
+		check   func(t *testing.T, updated *ent.User)
+		wantErr error
+	}{
+		{
+			name: "update all fields",
+			input: UpdateProfileInput{
+				Bio:       ptr("Hello, I'm Alice!"),
+				AvatarURL: ptr("http://example.com/avatar.png"),
+				Interests: ptr([]string{"reading", "coding"}),
+				Visibility: map[string]string{
+					"avatar":    "everyone",
+					"bio":       "friends",
+					"interests": "none",
+					"online":    "friends",
+				},
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				if updated.Bio == nil || *updated.Bio != "Hello, I'm Alice!" {
+					t.Errorf("Bio = %v, want %q", updated.Bio, "Hello, I'm Alice!")
+				}
+
+				if updated.AvatarURL == nil || *updated.AvatarURL != "http://example.com/avatar.png" {
+					t.Errorf("AvatarURL = %v, want %q", updated.AvatarURL, "http://example.com/avatar.png")
+				}
+
+				if !slices.Equal(updated.Interests, []string{"reading", "coding"}) {
+					t.Errorf("Interests = %v, want %v", updated.Interests, []string{"reading", "coding"})
+				}
+
+				wantVisibility := map[string]string{
+					"avatar":    "everyone",
+					"bio":       "friends",
+					"interests": "none",
+					"online":    "friends",
+				}
+
+				if diff := compareVisibility(updated.Visibility, wantVisibility); diff != nil {
+					t.Errorf("Visibility mismatch: %v", diff)
+				}
+			},
+		},
+		{
+			name: "partial update bio",
+			input: UpdateProfileInput{
+				Bio: ptr("Updated bio"),
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				if updated.Bio == nil || *updated.Bio != "Updated bio" {
+					t.Errorf("Bio = %v, want %q", updated.Bio, "Updated bio")
+				}
+			},
+		},
+		{
+			name: "clear bio",
+			input: UpdateProfileInput{
+				Bio: ptr(""),
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				if updated.Bio != nil {
+					t.Errorf("Bio = %v, want nil", updated.Bio)
+				}
+			},
+		},
+		{
+			name: "clear avatar",
+			input: UpdateProfileInput{
+				AvatarURL: ptr(""),
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				if updated.AvatarURL != nil {
+					t.Errorf("AvatarURL = %v, want nil", updated.AvatarURL)
+				}
+			},
+		},
+		{
+			name: "clear interests",
+			input: UpdateProfileInput{
+				Interests: ptr([]string{}),
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				if len(updated.Interests) != 0 {
+					t.Errorf("Interests = %v, want empty", updated.Interests)
+				}
+			},
+		},
+		{
+			name: "partial visibility update preserves other values",
+			input: UpdateProfileInput{
+				Visibility: map[string]string{
+					"bio": "none",
+				},
+			},
+			check: func(t *testing.T, updated *ent.User) {
+				// The earlier update set these values.
+				want := map[string]string{
+					"avatar":    "everyone",
+					"bio":       "none",
+					"interests": "none",
+					"online":    "friends",
+				}
+
+				if diff := compareVisibility(updated.Visibility, want); diff != nil {
+					t.Errorf("Visibility mismatch: %v", diff)
+				}
+			},
+		},
+		{
+			name: "invalid visibility key",
+			input: UpdateProfileInput{
+				Visibility: map[string]string{
+					"unknown": "everyone",
+				},
+			},
+			wantErr: ErrInvalidVisibility,
+		},
+		{
+			name: "invalid visibility value",
+			input: UpdateProfileInput{
+				Visibility: map[string]string{
+					"bio": "public",
+				},
+			},
+			wantErr: ErrInvalidVisibility,
+		},
+		{
+			name:    "empty update input",
+			input:   UpdateProfileInput{},
+			wantErr: ErrEmptyUpdateInput,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			updated, err := repo.UpdateProfile(ctx, u.ID, tt.input)
+
+			if tt.wantErr != nil {
+				if err == nil {
+					t.Fatalf("expected error %v, got nil", tt.wantErr)
+				}
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("UpdateProfile() error: %v", err)
+			}
+
+			if tt.check != nil {
+				tt.check(t, updated)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T {
+	return &v
+}
+
+func compareVisibility(a, b map[string]string) error {
+	if len(a) != len(b) {
+		return fmt.Errorf("length mismatch: %d vs %d", len(a), len(b))
+	}
+
+	for k, v := range a {
+		if b[k] != v {
+			return fmt.Errorf("value mismatch for key %q: got %q, want %q", k, v, b[k])
+		}
+	}
+
+	return nil
 }
