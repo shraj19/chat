@@ -25,6 +25,9 @@ import (
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/user"
 	"chat-v2/internal/storage/mongo"
+	"chat-v2/internal/dm"
+	"chat-v2/internal/group"
+	"chat-v2/internal/friend"
 )
 
 func main() {
@@ -86,14 +89,21 @@ func main() {
 	msgRepoLegacy := message.NewRepository(db)
 	
 	// New MongoDB message repo (for new DM/Group APIs)
+	var mongoMsgRepo *message.MongoRepository
 	if mongoClient != nil {
-		mongoMsgRepo := message.NewMongoRepository(mongoClient)
+		mongoMsgRepo = message.NewMongoRepository(mongoClient)
 		idxCtx, idxCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := mongoMsgRepo.EnsureIndexes(idxCtx); err != nil {
 			logger.Warn("Failed to ensure MongoDB message indexes", "error", err)
 		}
 		idxCancel()
 	}
+
+	// DM / Group / Friend repositories (ent-based)
+	dmRepo := dm.NewRepository(db)
+	groupRepo := group.NewRepository(db)
+	friendRepo := friend.NewRepository(db)
+	_ = friendRepo // available for future routes
 
 	// Init JWT
 	jwtMaker, err := auth.NewJWTMaker(cfg.JWTSecret)
@@ -146,6 +156,14 @@ func main() {
 	msgHandler := message.NewHandler(msgRepoLegacy, participantCache, msgCache)
 	wsHandler := realtime.NewHandler(hub, convRepo, participantCache, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
+	// DM / Group handlers (need mongoMsgRepo; skip if MongoDB unavailable)
+	var dmHandler *dm.Handler
+	var groupHandler *group.Handler
+	if mongoMsgRepo != nil {
+		dmHandler = dm.NewHandler(dmRepo, mongoMsgRepo)
+		groupHandler = group.NewHandler(groupRepo, mongoMsgRepo)
+	}
+
 	// Setup routes
 	mux := http.NewServeMux()
 	authMW := auth.Middleware(jwtMaker)
@@ -176,6 +194,20 @@ func main() {
 	mux.Handle("POST /api/conversation/leave", apiRL(authMW(convHandler.Leave())))
 	mux.Handle("GET /api/conversation/members", apiRL(authMW(convHandler.Members())))
 	mux.Handle("GET /api/conversation/messages", apiRL(authMW(msgHandler.List())))
+
+	// DM routes
+	if dmHandler != nil {
+		mux.Handle("POST /api/dm/create", apiRL(authMW(dmHandler.Create())))
+		mux.Handle("GET /api/dm/list", apiRL(authMW(dmHandler.List())))
+		mux.Handle("GET /api/dm/{id}/messages", apiRL(authMW(dmHandler.Messages())))
+	}
+
+	// Group routes
+	if groupHandler != nil {
+		mux.Handle("POST /api/group/create", apiRL(authMW(groupHandler.Create())))
+		mux.Handle("GET /api/group/list", apiRL(authMW(groupHandler.List())))
+		mux.Handle("GET /api/group/public", apiRL(authMW(groupHandler.Public())))
+	}
 
 	// Presence
 	mux.Handle("GET /api/presence", apiRL(authMW(convHandler.Presence())))
