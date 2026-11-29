@@ -334,12 +334,12 @@ func (_q *DirectConversationQuery) WithUser2(opts ...func(*UserQuery)) *DirectCo
 // Example:
 //
 //	var v []struct {
-//		Type directconversation.Type `json:"type,omitempty"`
+//		ChatType directconversation.ChatType `json:"chat_type,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.DirectConversation.Query().
-//		GroupBy(directconversation.FieldType).
+//		GroupBy(directconversation.FieldChatType).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *DirectConversationQuery) GroupBy(field string, fields ...string) *DirectConversationGroupBy {
@@ -357,11 +357,11 @@ func (_q *DirectConversationQuery) GroupBy(field string, fields ...string) *Dire
 // Example:
 //
 //	var v []struct {
-//		Type directconversation.Type `json:"type,omitempty"`
+//		ChatType directconversation.ChatType `json:"chat_type,omitempty"`
 //	}
 //
 //	client.DirectConversation.Query().
-//		Select(directconversation.FieldType).
+//		Select(directconversation.FieldChatType).
 //		Scan(ctx, &v)
 func (_q *DirectConversationQuery) Select(fields ...string) *DirectConversationSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

@@ -16,18 +16,18 @@ import (
 	"chat-v2/internal/auth"
 	"chat-v2/internal/config"
 	"chat-v2/internal/conversation"
+	"chat-v2/internal/dm"
+	"chat-v2/internal/friend"
+	"chat-v2/internal/group"
 	"chat-v2/internal/message"
 	"chat-v2/internal/metrics"
 	"chat-v2/internal/middleware"
 	"chat-v2/internal/pkg/logger"
 	"chat-v2/internal/realtime"
+	"chat-v2/internal/storage/mongo"
 	"chat-v2/internal/storage/postgres"
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/user"
-	"chat-v2/internal/storage/mongo"
-	"chat-v2/internal/dm"
-	"chat-v2/internal/group"
-	"chat-v2/internal/friend"
 )
 
 func main() {
@@ -84,10 +84,10 @@ func main() {
 	// Init repositories
 	userRepo := user.NewRepository(db)
 	convRepo := conversation.NewRepository(db)
-	
+
 	// Legacy Ent-based message repo (used by existing service/handler)
 	msgRepoLegacy := message.NewRepository(db)
-	
+
 	// New MongoDB message repo (for new DM/Group APIs)
 	var mongoMsgRepo *message.MongoRepository
 	if mongoClient != nil {
@@ -103,7 +103,6 @@ func main() {
 	dmRepo := dm.NewRepository(db)
 	groupRepo := group.NewRepository(db)
 	friendRepo := friend.NewRepository(db)
-	_ = friendRepo // available for future routes
 
 	// Init JWT
 	jwtMaker, err := auth.NewJWTMaker(cfg.JWTSecret)
@@ -164,6 +163,9 @@ func main() {
 		groupHandler = group.NewHandler(groupRepo, mongoMsgRepo)
 	}
 
+	// Friend handler (ent-only, no MongoDB dependency)
+	friendHandler := friend.NewHandler(friendRepo)
+
 	// Setup routes
 	mux := http.NewServeMux()
 	authMW := auth.Middleware(jwtMaker)
@@ -207,7 +209,18 @@ func main() {
 		mux.Handle("POST /api/group/create", apiRL(authMW(groupHandler.Create())))
 		mux.Handle("GET /api/group/list", apiRL(authMW(groupHandler.List())))
 		mux.Handle("GET /api/group/public", apiRL(authMW(groupHandler.Public())))
+		mux.Handle("GET /api/group/{id}/messages", apiRL(authMW(groupHandler.GetMessages())))
+		mux.Handle("POST /api/group/{id}/join", apiRL(authMW(groupHandler.Join())))
+		mux.Handle("GET /api/group/{id}/requests", apiRL(authMW(groupHandler.PendingRequests())))
+		mux.Handle("POST /api/group/{id}/requests/{requestId}/reject", apiRL(authMW(groupHandler.RejectRequest())))
+		mux.Handle("POST /api/group/{id}/requests/{requestId}/approve", apiRL(authMW(groupHandler.ApproveRequest())))
 	}
+
+	// Friend routes
+	mux.Handle("POST /api/friend/request", apiRL(authMW(friendHandler.Request())))
+	mux.Handle("POST /api/friend/{id}/accept", apiRL(authMW(friendHandler.Accept())))
+	mux.Handle("GET /api/friend/pending", apiRL(authMW(friendHandler.Pending())))
+	mux.Handle("GET /api/friend/list", apiRL(authMW(friendHandler.List())))
 
 	// Presence
 	mux.Handle("GET /api/presence", apiRL(authMW(convHandler.Presence())))

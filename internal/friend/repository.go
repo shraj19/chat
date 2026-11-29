@@ -98,11 +98,14 @@ func (r *Repository) CreateRequest(
 func (r *Repository) AcceptRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
+	userID uuid.UUID, // The user who is accepting the request (should be the ToUserID)
 ) (*ent.FriendRequest, error) {
 	if requestID == uuid.Nil {
 		return nil, ErrInvalidRequestID
 	}
-
+	if userID == uuid.Nil {
+		return nil, ErrInvalidUserID
+	}
 	req, err := r.client.FriendRequest.
 		Query().
 		Where(friendrequest.IDEQ(requestID)).
@@ -113,6 +116,10 @@ func (r *Repository) AcceptRequest(
 
 	if req.Status != friendrequest.StatusPending {
 		return nil, ErrRequestNotPending
+	}
+
+	if req.ToUserID != userID {
+		return nil, ErrInvalidUserID
 	}
 
 	return r.client.FriendRequest.
