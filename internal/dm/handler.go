@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -133,21 +132,12 @@ func (h *Handler) Messages() http.HandlerFunc {
 		}
 
 		var cursor *domain.MessageCursor
-		rawCreatedAt := r.URL.Query().Get("before_created_at")
-		rawCursorID := r.URL.Query().Get("before_id")
-		if rawCreatedAt != "" || rawCursorID != "" {
-			if rawCreatedAt == "" || rawCursorID == "" {
-				httpx.WriteError(w, http.StatusBadRequest, "both before_created_at and before_id are required for cursor pagination")
-				return
-			}
-			parsedTime, err := time.Parse(time.RFC3339Nano, rawCreatedAt)
+		if rawCursor := r.URL.Query().Get("cursor"); rawCursor != "" {
+			var err error
+			cursor, err = domain.DecodeMessageCursor(rawCursor)
 			if err != nil {
-				httpx.WriteError(w, http.StatusBadRequest, "invalid before_created_at timestamp")
+				httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
 				return
-			}
-			cursor = &domain.MessageCursor{
-				CreatedAt: parsedTime,
-				ID:        rawCursorID,
 			}
 		}
 

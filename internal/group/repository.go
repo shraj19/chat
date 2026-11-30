@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -35,6 +36,15 @@ func NewRepository(client *ent.Client) *Repository {
 	return &Repository{
 		client: client,
 	}
+}
+
+// GetByID fetches a single group by its ID.
+// Returns ent.IsNotFound error if the group does not exist.
+func (r *Repository) GetByID(ctx context.Context, groupID uuid.UUID) (*ent.Group, error) {
+	if groupID == uuid.Nil {
+		return nil, ErrInvalidGroupID
+	}
+	return r.client.Group.Get(ctx, groupID)
 }
 
 // GetOrCreateGroup retrieves an existing group owned by ownerID with the given name,
@@ -406,4 +416,21 @@ func (r *Repository) RejectJoinRequest(
 		UpdateOneID(req.ID).
 		SetStatus(groupjoinrequest.StatusRejected).
 		Save(ctx)
+}
+
+// UpdateLastMessage updates the denormalized last-message metadata on a Group.
+func (r *Repository) UpdateLastMessage(ctx context.Context, groupID, senderID uuid.UUID, content string, at time.Time) error {
+	if groupID == uuid.Nil {
+		return ErrInvalidGroupID
+	}
+	if senderID == uuid.Nil {
+		return ErrInvalidUserID
+	}
+
+	return r.client.Group.
+		UpdateOneID(groupID).
+		SetLastMessageContent(content).
+		SetLastMessageAt(at).
+		SetLastMessageSenderID(senderID).
+		Exec(ctx)
 }
