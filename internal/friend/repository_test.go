@@ -103,6 +103,15 @@ func TestRepository_ValidationErrors(t *testing.T) {
 		t.Errorf("expected ErrInvalidUserID for nil userID in AcceptRequest, got %v", err)
 	}
 
+	// RejectRequest: nil requestID → ErrInvalidRequestID
+	if _, err := repo.RejectRequest(ctx, uuid.Nil, uuid.Nil); !errors.Is(err, ErrInvalidRequestID) {
+		t.Errorf("expected ErrInvalidRequestID for nil requestID in RejectRequest, got %v", err)
+	}
+	// RejectRequest: valid requestID but nil userID → ErrInvalidUserID
+	if _, err := repo.RejectRequest(ctx, validID, uuid.Nil); !errors.Is(err, ErrInvalidUserID) {
+		t.Errorf("expected ErrInvalidUserID for nil userID in RejectRequest, got %v", err)
+	}
+
 	// ListPending: nil userID
 	if _, err := repo.ListPending(ctx, uuid.Nil); !errors.Is(err, ErrInvalidUserID) {
 		t.Errorf("expected ErrInvalidUserID, got %v", err)
@@ -191,8 +200,8 @@ func TestFriendWorkflow_RequestAcceptAndList(t *testing.T) {
 	}
 }
 
-// TestAcceptRequest_Security verifies that only the intended recipient can accept
-// a friend request (the security invariant added to AcceptRequest).
+// TestAcceptRequest_Security verifies that only the recipient (ToUserID) can accept.
+// The sender and unrelated third parties receive ErrUnauthorized (HTTP 403).
 func TestAcceptRequest_Security(t *testing.T) {
 	repo, client := setupRepo(t)
 	ctx := context.Background()
@@ -201,25 +210,22 @@ func TestAcceptRequest_Security(t *testing.T) {
 	bob := createTestUser(t, client, "bob")
 	eve := createTestUser(t, client, "eve") // attacker
 
-	// Alice sends a request to Bob
 	req, err := repo.CreateRequest(ctx, alice.ID, bob.ID, "direct")
 	if err != nil {
 		t.Fatalf("CreateRequest failed: %v", err)
 	}
 
-	// Eve (the sender, alice) cannot accept — only the recipient (bob) can
-	_, err = repo.AcceptRequest(ctx, req.ID, alice.ID)
-	if !errors.Is(err, ErrInvalidUserID) {
-		t.Errorf("sender accepting own request: expected ErrInvalidUserID, got %v", err)
+	// Sender (alice) cannot accept her own outgoing request
+	if _, err := repo.AcceptRequest(ctx, req.ID, alice.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("sender accepting own request: expected ErrUnauthorized, got %v", err)
 	}
 
-	// Eve (an unrelated user) cannot accept
-	_, err = repo.AcceptRequest(ctx, req.ID, eve.ID)
-	if !errors.Is(err, ErrInvalidUserID) {
-		t.Errorf("third-party accepting request: expected ErrInvalidUserID, got %v", err)
+	// Unrelated third party (eve) cannot accept
+	if _, err := repo.AcceptRequest(ctx, req.ID, eve.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("third-party accepting request: expected ErrUnauthorized, got %v", err)
 	}
 
-	// The actual recipient Bob can accept
+	// The actual recipient (bob) can accept
 	accepted, err := repo.AcceptRequest(ctx, req.ID, bob.ID)
 	if err != nil {
 		t.Fatalf("legitimate accept failed: %v", err)
@@ -229,22 +235,95 @@ func TestAcceptRequest_Security(t *testing.T) {
 	}
 }
 
-// TestAcceptRequest_NotFound verifies that accepting a non-existent request returns
-// a not-found error (not a panic or opaque error).
+// TestRejectRequest_HappyPath verifies that the recipient can reject a pending request
+// and the status transitions to rejected correctly.
+func TestRejectRequest_HappyPath(t *testing.T) {
+	repo, client := setupRepo(t)
+	ctx := context.Background()
+
+	alice := createTestUser(t, client, "alice")
+	bob := createTestUser(t, client, "bob")
+
+	req, err := repo.CreateRequest(ctx, alice.ID, bob.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest failed: %v", err)
+	}
+
+	// Bob rejects Alice's request
+	rejected, err := repo.RejectRequest(ctx, req.ID, bob.ID)
+	if err != nil {
+		t.Fatalf("RejectRequest failed: %v", err)
+	}
+	if rejected.Status != friendrequest.StatusRejected {
+		t.Errorf("expected status rejected, got %s", rejected.Status)
+	}
+
+	// A rejected request is no longer pending — cannot reject again
+	if _, err := repo.RejectRequest(ctx, req.ID, bob.ID); !errors.Is(err, ErrRequestNotPending) {
+		t.Errorf("expected ErrRequestNotPending on second reject, got %v", err)
+	}
+
+	// A rejected request cannot be accepted either
+	if _, err := repo.AcceptRequest(ctx, req.ID, bob.ID); !errors.Is(err, ErrRequestNotPending) {
+		t.Errorf("expected ErrRequestNotPending accepting a rejected request, got %v", err)
+	}
+}
+
+// TestRejectRequest_Security verifies that only the recipient may reject.
+func TestRejectRequest_Security(t *testing.T) {
+	repo, client := setupRepo(t)
+	ctx := context.Background()
+
+	alice := createTestUser(t, client, "alice")
+	bob := createTestUser(t, client, "bob")
+	eve := createTestUser(t, client, "eve")
+
+	req, err := repo.CreateRequest(ctx, alice.ID, bob.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest failed: %v", err)
+	}
+
+	// Sender (alice) cannot reject
+	if _, err := repo.RejectRequest(ctx, req.ID, alice.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("sender rejecting own request: expected ErrUnauthorized, got %v", err)
+	}
+
+	// Third party (eve) cannot reject
+	if _, err := repo.RejectRequest(ctx, req.ID, eve.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("third-party rejecting request: expected ErrUnauthorized, got %v", err)
+	}
+
+	// Recipient (bob) can reject
+	if _, err := repo.RejectRequest(ctx, req.ID, bob.ID); err != nil {
+		t.Fatalf("legitimate reject failed: %v", err)
+	}
+}
+
+// TestAcceptRequest_NotFound verifies that accepting a non-existent ID returns a DB not-found error.
 func TestAcceptRequest_NotFound(t *testing.T) {
 	repo, _ := setupRepo(t)
 	ctx := context.Background()
 
-	nonExistent := uuid.New()
-	someUser := uuid.New()
-
-	_, err := repo.AcceptRequest(ctx, nonExistent, someUser)
+	_, err := repo.AcceptRequest(ctx, uuid.New(), uuid.New())
 	if err == nil {
-		t.Error("expected an error for non-existent request ID, got nil")
+		t.Error("expected error for non-existent request, got nil")
 	}
-	// Should not be one of our sentinel errors (it's a DB not-found)
 	if errors.Is(err, ErrInvalidRequestID) || errors.Is(err, ErrInvalidUserID) {
-		t.Errorf("expected a DB not-found error, got sentinel: %v", err)
+		t.Errorf("expected DB not-found, got sentinel: %v", err)
+	}
+	if !ent.IsNotFound(err) {
+		t.Errorf("expected ent.IsNotFound to be true, got: %v", err)
+	}
+}
+
+// TestRejectRequest_NotFound verifies that rejecting a non-existent ID returns a DB not-found error.
+func TestRejectRequest_NotFound(t *testing.T) {
+	repo, _ := setupRepo(t)
+	ctx := context.Background()
+
+	_, err := repo.RejectRequest(ctx, uuid.New(), uuid.New())
+	if err == nil {
+		t.Error("expected error for non-existent request, got nil")
 	}
 	if !ent.IsNotFound(err) {
 		t.Errorf("expected ent.IsNotFound to be true, got: %v", err)
@@ -277,8 +356,7 @@ func TestCreateRequest_AllValidSources(t *testing.T) {
 	}
 }
 
-// TestCreateRequest_EmptySourceUsesDefault verifies that an empty source string
-// falls back to the schema default.
+// TestCreateRequest_EmptySourceUsesDefault verifies an empty source falls back to the schema default.
 func TestCreateRequest_EmptySourceUsesDefault(t *testing.T) {
 	repo, client := setupRepo(t)
 	ctx := context.Background()
@@ -295,8 +373,7 @@ func TestCreateRequest_EmptySourceUsesDefault(t *testing.T) {
 	}
 }
 
-// TestListPending_OnlyIncoming verifies that ListPending only returns requests
-// where the user is the recipient (ToUserID), not the sender.
+// TestListPending_OnlyIncoming verifies ListPending returns only incoming (ToUserID) requests.
 func TestListPending_OnlyIncoming(t *testing.T) {
 	repo, client := setupRepo(t)
 	ctx := context.Background()
@@ -305,14 +382,10 @@ func TestListPending_OnlyIncoming(t *testing.T) {
 	bob := createTestUser(t, client, "bob")
 	charlie := createTestUser(t, client, "charlie")
 
-	// Alice sends to Bob — Bob should see it, Alice should not
-	_, err := repo.CreateRequest(ctx, alice.ID, bob.ID, "direct")
-	if err != nil {
+	if _, err := repo.CreateRequest(ctx, alice.ID, bob.ID, "direct"); err != nil {
 		t.Fatalf("CreateRequest failed: %v", err)
 	}
-	// Charlie sends to Alice — Alice should see it, Charlie should not
-	_, err = repo.CreateRequest(ctx, charlie.ID, alice.ID, "direct")
-	if err != nil {
+	if _, err := repo.CreateRequest(ctx, charlie.ID, alice.ID, "direct"); err != nil {
 		t.Fatalf("CreateRequest failed: %v", err)
 	}
 
@@ -337,7 +410,7 @@ func TestListPending_OnlyIncoming(t *testing.T) {
 	}
 }
 
-// TestListFriends_Empty verifies that a user with no friends gets an empty slice.
+// TestListFriends_Empty verifies a user with no friends gets an empty slice, not an error.
 func TestListFriends_Empty(t *testing.T) {
 	repo, client := setupRepo(t)
 	ctx := context.Background()

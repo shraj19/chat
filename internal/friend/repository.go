@@ -19,6 +19,9 @@ var (
 	ErrRequestNotPending = errors.New("friend request is not pending")
 	ErrAlreadyFriends    = errors.New("users are already friends")
 	ErrInvalidSource     = errors.New("invalid source")
+	// ErrUnauthorized is returned when a user attempts to act on a request
+	// that belongs to another user (e.g. accepting someone else's request).
+	ErrUnauthorized = errors.New("not authorized to perform this action")
 )
 
 type Repository struct {
@@ -94,11 +97,13 @@ func (r *Repository) CreateRequest(
 		Save(ctx)
 }
 
-// AcceptRequest marks a pending friend request as accepted, establishing a mutual friendship.
+// AcceptRequest marks a pending friend request as accepted.
+// Only the intended recipient (req.ToUserID == userID) may accept.
+// Returns ErrUnauthorized (HTTP 403) if another user attempts to accept.
 func (r *Repository) AcceptRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
-	userID uuid.UUID, // The user who is accepting the request (should be the ToUserID)
+	userID uuid.UUID,
 ) (*ent.FriendRequest, error) {
 	if requestID == uuid.Nil {
 		return nil, ErrInvalidRequestID
@@ -106,6 +111,7 @@ func (r *Repository) AcceptRequest(
 	if userID == uuid.Nil {
 		return nil, ErrInvalidUserID
 	}
+
 	req, err := r.client.FriendRequest.
 		Query().
 		Where(friendrequest.IDEQ(requestID)).
@@ -118,13 +124,52 @@ func (r *Repository) AcceptRequest(
 		return nil, ErrRequestNotPending
 	}
 
+	// Security: only the recipient may accept
 	if req.ToUserID != userID {
-		return nil, ErrInvalidUserID
+		return nil, ErrUnauthorized
 	}
 
 	return r.client.FriendRequest.
 		UpdateOneID(requestID).
 		SetStatus(friendrequest.StatusAccepted).
+		Save(ctx)
+}
+
+// RejectRequest marks a pending friend request as rejected.
+// Only the intended recipient (req.ToUserID == userID) may reject.
+// Returns ErrUnauthorized (HTTP 403) if another user attempts to reject.
+func (r *Repository) RejectRequest(
+	ctx context.Context,
+	requestID uuid.UUID,
+	userID uuid.UUID,
+) (*ent.FriendRequest, error) {
+	if requestID == uuid.Nil {
+		return nil, ErrInvalidRequestID
+	}
+	if userID == uuid.Nil {
+		return nil, ErrInvalidUserID
+	}
+
+	req, err := r.client.FriendRequest.
+		Query().
+		Where(friendrequest.IDEQ(requestID)).
+		Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Status != friendrequest.StatusPending {
+		return nil, ErrRequestNotPending
+	}
+
+	// Security: only the recipient may reject
+	if req.ToUserID != userID {
+		return nil, ErrUnauthorized
+	}
+
+	return r.client.FriendRequest.
+		UpdateOneID(requestID).
+		SetStatus(friendrequest.StatusRejected).
 		Save(ctx)
 }
 

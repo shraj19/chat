@@ -89,12 +89,52 @@ func (h *Handler) Accept() http.HandlerFunc {
 			switch {
 			case errors.Is(err, ErrInvalidRequestID):
 				httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			case errors.Is(err, ErrUnauthorized):
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
 			case errors.Is(err, ErrRequestNotPending):
 				httpx.WriteError(w, http.StatusConflict, err.Error())
 			case ent.IsNotFound(err):
 				httpx.WriteError(w, http.StatusNotFound, "friend request not found")
 			default:
 				httpx.WriteError(w, http.StatusInternalServerError, "failed to accept friend request")
+			}
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"request": req,
+		})
+	}
+}
+
+// Reject handles POST /api/friend/{id}/reject
+func (h *Handler) Reject() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.GetUserFromContext(r.Context())
+		if !ok || userID == uuid.Nil {
+			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+
+		requestID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil || requestID == uuid.Nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid request id")
+			return
+		}
+
+		req, err := h.repo.RejectRequest(r.Context(), requestID, userID)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrInvalidRequestID):
+				httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			case errors.Is(err, ErrUnauthorized):
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
+			case errors.Is(err, ErrRequestNotPending):
+				httpx.WriteError(w, http.StatusConflict, err.Error())
+			case ent.IsNotFound(err):
+				httpx.WriteError(w, http.StatusNotFound, "friend request not found")
+			default:
+				httpx.WriteError(w, http.StatusInternalServerError, "failed to reject friend request")
 			}
 			return
 		}
