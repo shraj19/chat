@@ -20,15 +20,15 @@ func NewDedupChecker(client *goredis.Client) *DedupChecker {
 	return &DedupChecker{client: client}
 }
 
-// IsDuplicate checks if a message with the given clientID has already been processed.
+// IsDuplicate checks if a message with the given clientMsgID has already been processed.
 // Returns true if duplicate, false if this is the first occurrence.
-// Also marks the clientID as seen for future checks.
-func (d *DedupChecker) IsDuplicate(ctx context.Context, clientID string) (bool, error) {
+// Also marks the clientMsgID as seen for future checks.
+func (d *DedupChecker) IsDuplicate(ctx context.Context, clientMsgID string) (bool, error) {
 	if d.client == nil {
 		return false, nil
 	}
 
-	key := fmt.Sprintf("dedup:msg:%s", clientID)
+	key := fmt.Sprintf("dedup:msg:%s", clientMsgID)
 	set, err := d.client.SetNX(ctx, key, "1", dedupTTL).Result()
 	if err != nil {
 		return false, err

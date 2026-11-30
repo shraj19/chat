@@ -3,6 +3,7 @@ package dm
 import (
 	"context"
 	"errors"
+	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -156,4 +157,21 @@ func (r *Repository) ConvertToDM(ctx context.Context, dmID uuid.UUID) (*ent.Dire
 		Save(ctx)
 
 	return dm, err
+}
+
+// UpdateLastMessage updates the denormalized last-message metadata on a DirectConversation.
+func (r *Repository) UpdateLastMessage(ctx context.Context, dmID, senderID uuid.UUID, content string, at time.Time) error {
+	if dmID == uuid.Nil {
+		return ErrInvalidDMID
+	}
+	if senderID == uuid.Nil {
+		return ErrInvalidUserID
+	}
+
+	return r.client.DirectConversation.
+		UpdateOneID(dmID).
+		SetLastMessageContent(content).
+		SetLastMessageAt(at).
+		SetLastMessageSenderID(senderID).
+		Exec(ctx)
 }

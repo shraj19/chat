@@ -10,6 +10,7 @@ import (
 	gocache "github.com/patrickmn/go-cache"
 	goredis "github.com/redis/go-redis/v9"
 
+	"chat-v2/internal/domain"
 	"chat-v2/internal/metrics"
 	"chat-v2/internal/pkg/logger"
 )
@@ -241,27 +242,34 @@ func NewCachedService(svc *Service, cache MsgCache) *CachedService {
 	return &CachedService{Service: svc, cache: cache}
 }
 
-// Create delegates to the underlying Service, then best-effort writes the new
-// message to the cache. A cache write failure is logged, not returned.
-func (s *CachedService) Create(ctx context.Context, userID, conversationID uuid.UUID, content, username, clientID string) (*OutMessage, error) {
-	outMsg, err := s.Service.Create(ctx, userID, conversationID, content, username, clientID)
+// Send delegates to the underlying Service, then best-effort writes the new
+// message to the cache when the ID is UUID-compatible. A cache write failure is logged, not returned.
+func (s *CachedService) Send(
+	ctx context.Context,
+	userID, targetID uuid.UUID,
+	targetType domain.ConversationType,
+	content, username, clientMsgID string,
+) (*domain.MessageEvent, error) {
+	event, err := s.Service.Send(ctx, userID, targetID, targetType, content, username, clientMsgID)
 	if err != nil {
 		return nil, err
 	}
 
-	if s.cache != nil && outMsg != nil {
-		cacheMsg := &Message{
-			ID:             outMsg.ID,
-			SenderID:       outMsg.SenderID,
-			SenderUsername: outMsg.SenderUsername,
-			ConversationID: outMsg.ConversationID,
-			Content:        outMsg.Content,
-			CreatedAt:      outMsg.CreatedAt,
-		}
-		if err := s.cache.AddMessage(ctx, conversationID, cacheMsg); err != nil {
-			logger.Warn("Failed to cache message", "error", err)
+	if s.cache != nil && event != nil {
+		if parsedID, err := uuid.Parse(event.ID); err == nil {
+			cacheMsg := &Message{
+				ID:             parsedID,
+				SenderID:       event.SenderID,
+				SenderUsername: event.SenderUsername,
+				ConversationID: event.ConversationID,
+				Content:        event.Content,
+				CreatedAt:      event.CreatedAt,
+			}
+			if err := s.cache.AddMessage(ctx, targetID, cacheMsg); err != nil {
+				logger.Warn("Failed to cache message", "error", err)
+			}
 		}
 	}
 
-	return outMsg, nil
+	return event, nil
 }
