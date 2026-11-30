@@ -17,6 +17,7 @@ import (
 	"chat-v2/internal/config"
 	"chat-v2/internal/conversation"
 	"chat-v2/internal/dm"
+	"chat-v2/internal/domain"
 	"chat-v2/internal/friend"
 	"chat-v2/internal/group"
 	"chat-v2/internal/message"
@@ -126,7 +127,7 @@ func main() {
 	go hub.StartIdleChecker(5*time.Minute, 1*time.Minute)
 
 	// Init publisher
-	var publisher message.EventPublisher
+	var publisher domain.EventPublisher
 	if redisClient != nil {
 		redisPub := realtime.NewRedisPublisher(redisClient)
 		if err := redisPub.Subscribe(context.Background(), hub); err != nil {
@@ -146,14 +147,17 @@ func main() {
 	if redisClient != nil {
 		dedup = redis.NewDedupChecker(redisClient)
 	}
-	msgService := message.NewService(msgRepoLegacy, participantCache, publisher, dedup)
-	cachedMsgService := message.NewCachedService(msgService, msgCache)
+	var cachedMsgService *message.CachedService
+	if mongoMsgRepo != nil {
+		msgService := message.NewService(mongoMsgRepo, dmRepo, groupRepo, publisher, dedup)
+		cachedMsgService = message.NewCachedService(msgService, msgCache)
+	}
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
 	convHandler := conversation.NewHandler(convRepo, userRepo, presenceStore, participantCache)
 	msgHandler := message.NewHandler(msgRepoLegacy, participantCache, msgCache)
-	wsHandler := realtime.NewHandler(hub, convRepo, participantCache, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
+	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
 	// DM / Group handlers (need mongoMsgRepo; skip if MongoDB unavailable)
 	var dmHandler *dm.Handler
@@ -219,6 +223,7 @@ func main() {
 	// Friend routes
 	mux.Handle("POST /api/friend/request", apiRL(authMW(friendHandler.Request())))
 	mux.Handle("POST /api/friend/{id}/accept", apiRL(authMW(friendHandler.Accept())))
+	mux.Handle("POST /api/friend/{id}/reject", apiRL(authMW(friendHandler.Reject())))
 	mux.Handle("GET /api/friend/pending", apiRL(authMW(friendHandler.Pending())))
 	mux.Handle("GET /api/friend/list", apiRL(authMW(friendHandler.List())))
 
