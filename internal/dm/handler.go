@@ -24,10 +24,6 @@ func NewHandler(repo *Repository, msgRepo *message.MongoRepository) *Handler {
 	}
 }
 
-type createDMRequest struct {
-	TargetUserID string `json:"target_user_id"`
-}
-
 // Create handles POST /api/dm/create
 func (h *Handler) Create() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +32,7 @@ func (h *Handler) Create() http.HandlerFunc {
 			return
 		}
 
-		var req createDMRequest
+		var req CreateDMRequest
 		if err := httpx.DecodeJSON(r, &req); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return

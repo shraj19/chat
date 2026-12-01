@@ -17,11 +17,11 @@ type CreateDMRequest struct {
 // Response DTOs
 
 type DirectConversationResponse struct {
-	ID            uuid.UUID `json:"id"`
-	Participant1  uuid.UUID `json:"participant1"`
-	Participant2  uuid.UUID `json:"participant2"`
-	LastMessageAt time.Time `json:"last_message_at,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID            uuid.UUID  `json:"id"`
+	User1ID       uuid.UUID  `json:"user1_id"`
+	User2ID       uuid.UUID  `json:"user2_id"`
+	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 type CreateDMResponse struct {
@@ -38,9 +38,9 @@ type ListDMResponse struct {
 func toDirectConversationResponse(dc *ent.DirectConversation) DirectConversationResponse {
 	return DirectConversationResponse{
 		ID:            dc.ID,
-		Participant1:  dc.User1ID,
-		Participant2:  dc.User2ID,
-		LastMessageAt: *dc.LastMessageAt,
+		User1ID:       dc.User1ID,
+		User2ID:       dc.User2ID,
+		LastMessageAt: dc.LastMessageAt,
 		CreatedAt:     dc.CreatedAt,
 	}
 }

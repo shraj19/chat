@@ -25,12 +25,6 @@ func NewHandler(repo *Repository, msgRepo *message.MongoRepository) *Handler {
 	}
 }
 
-type createGroupRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Type        string `json:"type"` // "public" or "private"
-}
-
 // Create handles POST /api/group/create
 func (h *Handler) Create() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +33,7 @@ func (h *Handler) Create() http.HandlerFunc {
 			return
 		}
 
-		var req createGroupRequest
+		var req CreateGroupRequest
 		if err := httpx.DecodeJSON(r, &req); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return

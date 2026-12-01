@@ -19,8 +19,8 @@ type SendFriendRequestBody struct {
 
 type FriendRequestResponse struct {
 	ID        uuid.UUID `json:"id"`
-	FromID    uuid.UUID `json:"from_id"`
-	ToID      uuid.UUID `json:"to_id"`
+	FromUserID uuid.UUID `json:"from_user_id"`
+	ToUserID   uuid.UUID `json:"to_user_id"`
 	Status    string    `json:"status"`
 	Source    string    `json:"source"`
 	CreatedAt time.Time `json:"created_at"`
@@ -49,12 +49,12 @@ type ListFriendsResponse struct {
 
 func toFriendRequestResponse(fr *ent.FriendRequest) FriendRequestResponse {
 	return FriendRequestResponse{
-		ID:        fr.ID,
-		FromID:    fr.FromUserID,
-		ToID:      fr.ToUserID,
-		Status:    string(fr.Status),
-		Source:    string(fr.Source),
-		CreatedAt: fr.CreatedAt,
+		ID:         fr.ID,
+		FromUserID: fr.FromUserID,
+		ToUserID:   fr.ToUserID,
+		Status:     string(fr.Status),
+		Source:     string(fr.Source),
+		CreatedAt:  fr.CreatedAt,
 	}
 }
 

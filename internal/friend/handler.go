@@ -21,11 +21,6 @@ func NewHandler(repo *Repository) *Handler {
 	}
 }
 
-type sendFriendRequestBody struct {
-	ToUserID string `json:"to_user_id"`
-	Source   string `json:"source"` // optional: "direct", "random", "interest", "group"
-}
-
 // Request handles POST /api/friend/request
 func (h *Handler) Request() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +29,7 @@ func (h *Handler) Request() http.HandlerFunc {
 			return
 		}
 
-		var body sendFriendRequestBody
+		var body SendFriendRequestBody
 		if err := httpx.DecodeJSON(r, &body); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return
