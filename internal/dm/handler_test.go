@@ -2,7 +2,9 @@ package dm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,12 +12,13 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/message"
 	"chat-v2/internal/testutil"
 )
 
 // Setup helpers
-func newTestHandler(t *testing.T) *Handler {
+func newTestHandler(t *testing.T) (*Handler, *ent.Client) {
 	t.Helper()
 	requireDB(t)
 	requireMongo(t)
@@ -26,7 +29,22 @@ func newTestHandler(t *testing.T) *Handler {
 	mongoClient := testutil.NewMongoClient(t, GetTestMongoURI(), GetTestMongoDB())
 	msgRepo := message.NewMongoRepository(mongoClient)
 
-	return NewHandler(repo, msgRepo)
+	return NewHandler(repo, msgRepo), entClient
+}
+
+func createTestUser(t *testing.T, client *ent.Client, prefix string) *ent.User {
+	t.Helper()
+	uid := uuid.New()
+	u, err := client.User.Create().
+		SetID(uid).
+		SetUsername(fmt.Sprintf("%s_%s", prefix, uid.String()[:8])).
+		SetEmail(fmt.Sprintf("%s_%s@example.com", prefix, uid.String()[:8])).
+		SetPasswordHash("hashed_password").
+		Save(context.Background())
+	if err != nil {
+		t.Fatalf("failed to create test user: %v", err)
+	}
+	return u
 }
 
 func newRequest(t *testing.T, method, path string, body interface{}) *http.Request {
@@ -56,15 +74,15 @@ func withUserContext(t *testing.T, r *http.Request, userID uuid.UUID) *http.Requ
 // --- Tests ---
 
 func TestCreate_Success(t *testing.T) {
-	h := newTestHandler(t)
-	user1ID := uuid.New()
-	user2ID := uuid.New()
+	h, client := newTestHandler(t)
+	user1 := createTestUser(t, client, "user1")
+	user2 := createTestUser(t, client, "user2")
 
 	// Create request
 	req := newRequest(t, http.MethodPost, "/api/dm/create", CreateDMRequest{
-		TargetUserID: user2ID.String(),
+		TargetUserID: user2.ID.String(),
 	})
-	req = withUserContext(t, req, user1ID)
+	req = withUserContext(t, req, user1.ID)
 
 	rec := httptest.NewRecorder()
 	handler := h.Create()
@@ -86,7 +104,7 @@ func TestCreate_Success(t *testing.T) {
 }
 
 func TestCreate_InvalidTargetUserID(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	userID := uuid.New()
 
 	tests := []struct {
@@ -117,7 +135,7 @@ func TestCreate_InvalidTargetUserID(t *testing.T) {
 }
 
 func TestCreate_MissingAuth(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 
 	req := newRequest(t, http.MethodPost, "/api/dm/create", CreateDMRequest{
 		TargetUserID: uuid.New().String(),
@@ -133,7 +151,7 @@ func TestCreate_MissingAuth(t *testing.T) {
 }
 
 func TestList_Success(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	userID := uuid.New()
 
 	req := newRequest(t, http.MethodGet, "/api/dm/list", nil)
@@ -157,7 +175,7 @@ func TestList_Success(t *testing.T) {
 }
 
 func TestList_MissingAuth(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/dm/list", nil)
 	// Don't add user context
@@ -171,7 +189,7 @@ func TestList_MissingAuth(t *testing.T) {
 }
 
 func TestMessages_MissingAuth(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/dm/abc123/messages", nil)
 	// Don't add user context
@@ -185,7 +203,7 @@ func TestMessages_MissingAuth(t *testing.T) {
 }
 
 func TestMessages_InvalidDMID(t *testing.T) {
-	h := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	userID := uuid.New()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/dm/not-a-uuid/messages", nil)

@@ -2,7 +2,9 @@ package group
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,12 +12,13 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/message"
 	"chat-v2/internal/testutil"
 )
 
 // Setup helpers
-func newTestGroupHandler(t *testing.T) *Handler {
+func newTestGroupHandler(t *testing.T) (*Handler, *ent.Client) {
 	t.Helper()
 	requireDB(t)
 	requireMongo(t)
@@ -26,7 +29,22 @@ func newTestGroupHandler(t *testing.T) *Handler {
 	mongoClient := testutil.NewMongoClient(t, GetTestMongoURI(), GetTestMongoDB())
 	msgRepo := message.NewMongoRepository(mongoClient)
 
-	return NewHandler(repo, msgRepo)
+	return NewHandler(repo, msgRepo), entClient
+}
+
+func createTestUser(t *testing.T, client *ent.Client, prefix string) *ent.User {
+	t.Helper()
+	uid := uuid.New()
+	u, err := client.User.Create().
+		SetID(uid).
+		SetUsername(fmt.Sprintf("%s_%s", prefix, uid.String()[:8])).
+		SetEmail(fmt.Sprintf("%s_%s@example.com", prefix, uid.String()[:8])).
+		SetPasswordHash("hashed_password").
+		Save(context.Background())
+	if err != nil {
+		t.Fatalf("failed to create test user: %v", err)
+	}
+	return u
 }
 
 func newRequest(t *testing.T, method, path string, body interface{}) *http.Request {
@@ -56,13 +74,13 @@ func withUserContext(t *testing.T, r *http.Request, userID uuid.UUID) *http.Requ
 // --- Tests ---
 
 func TestCreate_Success(t *testing.T) {
-	h := newTestGroupHandler(t)
-	creatorID := uuid.New()
+	h, client := newTestGroupHandler(t)
+	creator := createTestUser(t, client, "creator")
 
 	req := newRequest(t, http.MethodPost, "/api/group/create", CreateGroupRequest{
 		Name: "Test Group",
 	})
-	req = withUserContext(t, req, creatorID)
+	req = withUserContext(t, req, creator.ID)
 
 	rec := httptest.NewRecorder()
 	handler := h.Create()
@@ -86,8 +104,8 @@ func TestCreate_Success(t *testing.T) {
 }
 
 func TestCreate_InvalidName(t *testing.T) {
-	h := newTestGroupHandler(t)
-	creatorID := uuid.New()
+	h, client := newTestGroupHandler(t)
+	creator := createTestUser(t, client, "creator")
 
 	tests := []struct {
 		name string
@@ -102,7 +120,7 @@ func TestCreate_InvalidName(t *testing.T) {
 			req := newRequest(t, http.MethodPost, "/api/group/create", CreateGroupRequest{
 				Name: tt.gname,
 			})
-			req = withUserContext(t, req, creatorID)
+			req = withUserContext(t, req, creator.ID)
 
 			rec := httptest.NewRecorder()
 			h.Create().ServeHTTP(rec, req)
@@ -115,7 +133,7 @@ func TestCreate_InvalidName(t *testing.T) {
 }
 
 func TestCreate_MissingAuth(t *testing.T) {
-	h := newTestGroupHandler(t)
+	h, _ := newTestGroupHandler(t)
 
 	req := newRequest(t, http.MethodPost, "/api/group/create", CreateGroupRequest{
 		Name: "Test Group",
@@ -131,11 +149,11 @@ func TestCreate_MissingAuth(t *testing.T) {
 }
 
 func TestList_Success(t *testing.T) {
-	h := newTestGroupHandler(t)
-	userID := uuid.New()
+	h, client := newTestGroupHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := newRequest(t, http.MethodGet, "/api/group/list", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
 	h.List().ServeHTTP(rec, req)
@@ -155,7 +173,7 @@ func TestList_Success(t *testing.T) {
 }
 
 func TestList_MissingAuth(t *testing.T) {
-	h := newTestGroupHandler(t)
+	h, _ := newTestGroupHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/group/list", nil)
 	// Don't add user context
@@ -169,7 +187,7 @@ func TestList_MissingAuth(t *testing.T) {
 }
 
 func TestMembers_MissingAuth(t *testing.T) {
-	h := newTestGroupHandler(t)
+	h, _ := newTestGroupHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/group/abc123/members", nil)
 	// Don't add user context
@@ -183,11 +201,11 @@ func TestMembers_MissingAuth(t *testing.T) {
 }
 
 func TestMembers_InvalidGroupID(t *testing.T) {
-	h := newTestGroupHandler(t)
-	userID := uuid.New()
+	h, client := newTestGroupHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/group/not-a-uuid/members", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
 	h.Members().ServeHTTP(rec, req)
@@ -198,7 +216,7 @@ func TestMembers_InvalidGroupID(t *testing.T) {
 }
 
 func TestLeave_MissingAuth(t *testing.T) {
-	h := newTestGroupHandler(t)
+	h, _ := newTestGroupHandler(t)
 
 	req := newRequest(t, http.MethodPost, "/api/group/abc123/leave", nil)
 	// Don't add user context
@@ -212,11 +230,11 @@ func TestLeave_MissingAuth(t *testing.T) {
 }
 
 func TestLeave_InvalidGroupID(t *testing.T) {
-	h := newTestGroupHandler(t)
-	userID := uuid.New()
+	h, client := newTestGroupHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := newRequest(t, http.MethodPost, "/api/group/not-a-uuid/leave", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
 	h.Leave().ServeHTTP(rec, req)

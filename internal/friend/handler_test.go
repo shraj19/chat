@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/testutil"
 )
@@ -26,14 +28,29 @@ func (m *mockPresenceTracker) GetBulk(_ context.Context, _ []uuid.UUID) (redis.P
 }
 
 // Setup helpers
-func newTestFriendHandler(t *testing.T) *Handler {
+func newTestFriendHandler(t *testing.T) (*Handler, *ent.Client) {
 	t.Helper()
 	requireDB(t)
 
 	entClient := testutil.NewEntClient(t, GetTestDSN())
 	repo := NewRepository(entClient)
 
-	return NewHandler(repo)
+	return NewHandler(repo), entClient
+}
+
+func createTestUser(t *testing.T, client *ent.Client, prefix string) *ent.User {
+	t.Helper()
+	uid := uuid.New()
+	u, err := client.User.Create().
+		SetID(uid).
+		SetUsername(fmt.Sprintf("%s_%s", prefix, uid.String()[:8])).
+		SetEmail(fmt.Sprintf("%s_%s@example.com", prefix, uid.String()[:8])).
+		SetPasswordHash("hashed_password").
+		Save(context.Background())
+	if err != nil {
+		t.Fatalf("failed to create test user: %v", err)
+	}
+	return u
 }
 
 func newRequest(t *testing.T, method, path string, body interface{}) *http.Request {
@@ -63,15 +80,15 @@ func withUserContext(t *testing.T, r *http.Request, userID uuid.UUID) *http.Requ
 // --- Tests ---
 
 func TestRequest_Success(t *testing.T) {
-	h := newTestFriendHandler(t)
-	fromID := uuid.New()
-	toID := uuid.New()
+	h, client := newTestFriendHandler(t)
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
 
 	req := newRequest(t, http.MethodPost, "/api/friend/request", SendFriendRequestBody{
-		ToUserID: toID.String(),
+		ToUserID: toUser.ID.String(),
 		Source:   "direct",
 	})
-	req = withUserContext(t, req, fromID)
+	req = withUserContext(t, req, fromUser.ID)
 
 	rec := httptest.NewRecorder()
 	handler := h.Request()
@@ -92,7 +109,7 @@ func TestRequest_Success(t *testing.T) {
 }
 
 func TestRequest_InvalidToUserID(t *testing.T) {
-	h := newTestFriendHandler(t)
+	h, _ := newTestFriendHandler(t)
 	fromID := uuid.New()
 
 	tests := []struct {
@@ -123,7 +140,7 @@ func TestRequest_InvalidToUserID(t *testing.T) {
 }
 
 func TestRequest_MissingAuth(t *testing.T) {
-	h := newTestFriendHandler(t)
+	h, _ := newTestFriendHandler(t)
 
 	req := newRequest(t, http.MethodPost, "/api/friend/request", SendFriendRequestBody{
 		ToUserID: uuid.New().String(),
@@ -139,11 +156,11 @@ func TestRequest_MissingAuth(t *testing.T) {
 }
 
 func TestList_Success(t *testing.T) {
-	h := newTestFriendHandler(t)
-	userID := uuid.New()
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := newRequest(t, http.MethodGet, "/api/friend/list", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
 	h.List().ServeHTTP(rec, req)
@@ -163,7 +180,7 @@ func TestList_Success(t *testing.T) {
 }
 
 func TestList_MissingAuth(t *testing.T) {
-	h := newTestFriendHandler(t)
+	h, _ := newTestFriendHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/friend/list", nil)
 	// Don't add user context
@@ -177,11 +194,11 @@ func TestList_MissingAuth(t *testing.T) {
 }
 
 func TestPending_Success(t *testing.T) {
-	h := newTestFriendHandler(t)
-	userID := uuid.New()
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := newRequest(t, http.MethodGet, "/api/friend/pending", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	rec := httptest.NewRecorder()
 	h.Pending().ServeHTTP(rec, req)
@@ -201,7 +218,7 @@ func TestPending_Success(t *testing.T) {
 }
 
 func TestPending_MissingAuth(t *testing.T) {
-	h := newTestFriendHandler(t)
+	h, _ := newTestFriendHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/friend/pending", nil)
 	// Don't add user context
@@ -215,11 +232,11 @@ func TestPending_MissingAuth(t *testing.T) {
 }
 
 func TestPresence_Success(t *testing.T) {
-	h := newTestFriendHandler(t)
-	userID := uuid.New()
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
 
 	req := newRequest(t, http.MethodGet, "/api/presence", nil)
-	req = withUserContext(t, req, userID)
+	req = withUserContext(t, req, user.ID)
 
 	mockTracker := &mockPresenceTracker{
 		data: redis.PresenceInfo{},
@@ -234,7 +251,7 @@ func TestPresence_Success(t *testing.T) {
 }
 
 func TestPresence_MissingAuth(t *testing.T) {
-	h := newTestFriendHandler(t)
+	h, _ := newTestFriendHandler(t)
 
 	req := newRequest(t, http.MethodGet, "/api/presence", nil)
 	// Don't add user context

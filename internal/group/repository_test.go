@@ -90,20 +90,6 @@ func setupRepo(t *testing.T) (*Repository, *ent.Client) {
 	return repo, client
 }
 
-func createTestUser(t *testing.T, client *ent.Client, prefix string) *ent.User {
-	t.Helper()
-	uid := uuid.New()
-	u, err := client.User.Create().
-		SetID(uid).
-		SetUsername(fmt.Sprintf("%s_%s", prefix, uid.String()[:8])).
-		SetEmail(fmt.Sprintf("%s_%s@example.com", prefix, uid.String()[:8])).
-		SetPasswordHash("hashed_password").
-		Save(context.Background())
-	if err != nil {
-		t.Fatalf("failed to seed user: %v", err)
-	}
-	return u
-}
 
 // --- Pure Validation Tests (No DB required) ---
 
