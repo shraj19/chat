@@ -434,3 +434,53 @@ func (r *Repository) UpdateLastMessage(ctx context.Context, groupID, senderID uu
 		SetLastMessageSenderID(senderID).
 		Exec(ctx)
 }
+
+
+// RemoveMember removes a user from a group.
+// The user must be a member or an error is returned.
+func (r *Repository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error {
+	if groupID == uuid.Nil {
+		return ErrInvalidGroupID
+	}
+	if userID == uuid.Nil {
+		return ErrInvalidUserID
+	}
+
+	// Check if user is a member
+	isMember, err := r.IsMember(ctx, groupID, userID)
+	if err != nil {
+		return err
+	}
+	if !isMember {
+		return errors.New("user is not a member of this group")
+	}
+
+	// Delete the membership
+	_, err = r.client.GroupMember.
+		Delete().
+		Where(
+			groupmember.GroupIDEQ(groupID),
+			groupmember.UserIDEQ(userID),
+		).
+		Exec(ctx)
+
+	return err
+}
+
+// GetMembers fetches all members of a group.
+func (r *Repository) GetMembers(ctx context.Context, groupID uuid.UUID) ([]*ent.GroupMember, error) {
+	if groupID == uuid.Nil {
+		return nil, ErrInvalidGroupID
+	}
+
+	members, err := r.client.GroupMember.
+		Query().
+		Where(groupmember.GroupIDEQ(groupID)).
+		All(ctx)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return members, nil
+}

@@ -15,7 +15,6 @@ import (
 
 	"chat-v2/internal/auth"
 	"chat-v2/internal/config"
-	"chat-v2/internal/conversation"
 	"chat-v2/internal/dm"
 	"chat-v2/internal/domain"
 	"chat-v2/internal/friend"
@@ -84,10 +83,6 @@ func main() {
 
 	// Init repositories
 	userRepo := user.NewRepository(db)
-	convRepo := conversation.NewRepository(db)
-
-	// Legacy Ent-based message repo (used by existing service/handler)
-	msgRepoLegacy := message.NewRepository(db)
 
 	// New MongoDB message repo (for new DM/Group APIs)
 	var mongoMsgRepo *message.MongoRepository
@@ -112,8 +107,6 @@ func main() {
 	}
 
 	// Init caches
-	participantCache := conversation.NewParticipantCache(redisClient, convRepo)
-
 	var msgCache message.MsgCache
 	if redisClient != nil {
 		msgCache = message.NewRedisCache(redisClient, 24*time.Hour)
@@ -155,8 +148,6 @@ func main() {
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
-	convHandler := conversation.NewHandler(convRepo, userRepo, presenceStore, participantCache)
-	msgHandler := message.NewHandler(msgRepoLegacy, participantCache, msgCache)
 	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
 	// DM / Group handlers (need mongoMsgRepo; skip if MongoDB unavailable)
@@ -193,14 +184,6 @@ func main() {
 	mux.Handle("GET /api/me", apiRL(authMW(userHandler.Me())))
 	mux.Handle("GET /api/users/search", apiRL(authMW(userHandler.Search())))
 
-	// Conversation routes
-	mux.Handle("POST /api/conversation/create", apiRL(authMW(convHandler.Create())))
-	mux.Handle("GET /api/conversation/list", apiRL(authMW(convHandler.List())))
-	mux.Handle("POST /api/conversation/join", apiRL(authMW(convHandler.Join())))
-	mux.Handle("POST /api/conversation/leave", apiRL(authMW(convHandler.Leave())))
-	mux.Handle("GET /api/conversation/members", apiRL(authMW(convHandler.Members())))
-	mux.Handle("GET /api/conversation/messages", apiRL(authMW(msgHandler.List())))
-
 	// DM routes
 	if dmHandler != nil {
 		mux.Handle("POST /api/dm/create", apiRL(authMW(dmHandler.Create())))
@@ -215,6 +198,8 @@ func main() {
 		mux.Handle("GET /api/group/public", apiRL(authMW(groupHandler.Public())))
 		mux.Handle("GET /api/group/{id}/messages", apiRL(authMW(groupHandler.GetMessages())))
 		mux.Handle("POST /api/group/{id}/join", apiRL(authMW(groupHandler.Join())))
+		mux.Handle("POST /api/group/{id}/leave", apiRL(authMW(groupHandler.Leave())))
+		mux.Handle("GET /api/group/{id}/members", apiRL(authMW(groupHandler.Members())))
 		mux.Handle("GET /api/group/{id}/requests", apiRL(authMW(groupHandler.PendingRequests())))
 		mux.Handle("POST /api/group/{id}/requests/{requestId}/reject", apiRL(authMW(groupHandler.RejectRequest())))
 		mux.Handle("POST /api/group/{id}/requests/{requestId}/approve", apiRL(authMW(groupHandler.ApproveRequest())))
@@ -226,9 +211,7 @@ func main() {
 	mux.Handle("POST /api/friend/{id}/reject", apiRL(authMW(friendHandler.Reject())))
 	mux.Handle("GET /api/friend/pending", apiRL(authMW(friendHandler.Pending())))
 	mux.Handle("GET /api/friend/list", apiRL(authMW(friendHandler.List())))
-
-	// Presence
-	mux.Handle("GET /api/presence", apiRL(authMW(convHandler.Presence())))
+	mux.Handle("GET /api/presence", apiRL(authMW(friendHandler.Presence(presenceStore))))
 
 	// WebSocket
 	mux.Handle("GET /api/ws", wsRL(authMW(wsHandler)))

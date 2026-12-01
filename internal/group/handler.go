@@ -333,3 +333,78 @@ func (h *Handler) RejectRequest() http.HandlerFunc {
 		})
 	}
 }
+
+
+// Leave handles POST /api/group/{id}/leave
+func (h *Handler) Leave() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil || groupID == uuid.Nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid group id")
+			return
+		}
+
+		// Verify user is a member
+		isMember, err := h.repo.IsMember(r.Context(), groupID, userID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify membership")
+			return
+		}
+		if !isMember {
+			httpx.WriteError(w, http.StatusNotFound, "user is not a member of this group")
+			return
+		}
+
+		// Remove the user
+		if err := h.repo.RemoveMember(r.Context(), groupID, userID); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to leave group")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+		})
+	}
+}
+
+// Members handles GET /api/group/{id}/members
+func (h *Handler) Members() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil || groupID == uuid.Nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid group id")
+			return
+		}
+
+		// Verify user is a member
+		isMember, err := h.repo.IsMember(r.Context(), groupID, userID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify membership")
+			return
+		}
+		if !isMember {
+			httpx.WriteError(w, http.StatusForbidden, "user is not a member of this group")
+			return
+		}
+
+		members, err := h.repo.GetMembers(r.Context(), groupID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to fetch members")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"members": toGroupMemberResponseList(members),
+		})
+	}
+}

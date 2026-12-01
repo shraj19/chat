@@ -102,6 +102,17 @@ func toGroupMemberResponse(m *ent.GroupMember) GroupMemberResponse {
 	}
 }
 
+func toGroupMemberResponseList(members []*ent.GroupMember) []GroupMemberResponse {
+	if members == nil {
+		return []GroupMemberResponse{}
+	}
+	result := make([]GroupMemberResponse, len(members))
+	for i, m := range members {
+		result[i] = toGroupMemberResponse(m)
+	}
+	return result
+}
+
 func toJoinRequestResponse(r *ent.GroupJoinRequest) JoinRequestResponse {
 	return JoinRequestResponse{
 		ID:        r.ID,

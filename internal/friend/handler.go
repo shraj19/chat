@@ -1,6 +1,7 @@
 package friend
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -9,6 +10,7 @@ import (
 	"chat-v2/internal/auth"
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/pkg/httpx"
+	"chat-v2/internal/storage/redis"
 )
 
 type Handler struct {
@@ -19,6 +21,11 @@ func NewHandler(repo *Repository) *Handler {
 	return &Handler{
 		repo: repo,
 	}
+}
+
+// PresenceTracker tracks user online/offline status.
+type PresenceTracker interface {
+	GetBulk(ctx context.Context, userIDs []uuid.UUID) (redis.PresenceInfo, error)
 }
 
 // Request handles POST /api/friend/request
@@ -173,5 +180,38 @@ func (h *Handler) List() http.HandlerFunc {
 		httpx.WriteJSON(w, http.StatusOK, ListFriendsResponse{
 			Friends: toUserMinimalResponseList(friends),
 		})
+	}
+}
+
+
+// Presence handles GET /api/presence — returns online status of all user's friends
+func (h *Handler) Presence(presenceTracker PresenceTracker) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		// Get all accepted friends
+		friends, err := h.repo.ListFriends(r.Context(), userID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to get friends list")
+			return
+		}
+
+		// Extract friend IDs
+		friendIDs := make([]uuid.UUID, len(friends))
+		for i, f := range friends {
+			friendIDs[i] = f.ID
+		}
+
+		// Get presence info
+		presenceInfo, err := presenceTracker.GetBulk(r.Context(), friendIDs)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to get presence info")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, presenceInfo)
 	}
 }
