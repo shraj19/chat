@@ -76,7 +76,7 @@ var (
 	// DirectConversationsColumns holds the columns for the "direct_conversations" table.
 	DirectConversationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"dm", "random", "interest"}, Default: "dm"},
+		{Name: "chat_type", Type: field.TypeEnum, Enums: []string{"dm", "random", "interest"}, Default: "dm"},
 		{Name: "user1_alias", Type: field.TypeString, Nullable: true},
 		{Name: "user2_alias", Type: field.TypeString, Nullable: true},
 		{Name: "converted_to_dm", Type: field.TypeBool, Default: false},
@@ -109,22 +109,19 @@ var (
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "directconversation_user1_id_user2_id",
+				Name:    "directconversation_user1_id_user2_id_chat_type",
 				Unique:  true,
-				Columns: []*schema.Column{DirectConversationsColumns[10], DirectConversationsColumns[11]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "type = 'dm'",
-				},
+				Columns: []*schema.Column{DirectConversationsColumns[10], DirectConversationsColumns[11], DirectConversationsColumns[1]},
 			},
 			{
-				Name:    "directconversation_user1_id",
+				Name:    "directconversation_user1_id_chat_type",
 				Unique:  false,
-				Columns: []*schema.Column{DirectConversationsColumns[10]},
+				Columns: []*schema.Column{DirectConversationsColumns[10], DirectConversationsColumns[1]},
 			},
 			{
-				Name:    "directconversation_user2_id",
+				Name:    "directconversation_user2_id_chat_type",
 				Unique:  false,
-				Columns: []*schema.Column{DirectConversationsColumns[11]},
+				Columns: []*schema.Column{DirectConversationsColumns[11], DirectConversationsColumns[1]},
 			},
 			{
 				Name:    "directconversation_last_message_at",

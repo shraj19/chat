@@ -1,20 +1,16 @@
 import ChatHeader from "./ChatHeader";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
-
-// TODO: Replace with real types from API
-interface Message {
-  id: string;
-  content: string;
-  timestamp: string;
-  senderId: string;
-}
+import type { ConversationType, GroupType, Message } from "./types";
 
 interface ActiveChat {
   id: string;
   name: string;
   avatarInitials: string;
-  isOnline: boolean;
+  type: ConversationType;
+  isOnline?: boolean;
+  groupType?: GroupType;
+  isAdmin?: boolean;
 }
 
 interface ChatAreaProps {
@@ -22,9 +18,22 @@ interface ChatAreaProps {
   messages: Message[];
   currentUserId: string;
   onSendMessage: (content: string) => void;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
+  onOpenRequests?: () => void;
 }
 
-function ChatArea({ activeChat, messages, currentUserId, onSendMessage }: ChatAreaProps) {
+function ChatArea({
+  activeChat,
+  messages,
+  currentUserId,
+  onSendMessage,
+  hasMore = false,
+  isLoadingMore = false,
+  onLoadMore,
+  onOpenRequests,
+}: ChatAreaProps) {
   if (!activeChat) {
     return (
       <main className="flex-1 flex flex-col bg-gray-900 items-center justify-center">
@@ -38,14 +47,27 @@ function ChatArea({ activeChat, messages, currentUserId, onSendMessage }: ChatAr
     );
   }
 
+  const isGroup = activeChat.type === "group";
+
   return (
     <main className="flex-1 flex flex-col bg-gray-900">
       <ChatHeader
         name={activeChat.name}
         avatarInitials={activeChat.avatarInitials}
+        type={activeChat.type}
         isOnline={activeChat.isOnline}
+        groupType={activeChat.groupType}
+        isAdmin={activeChat.isAdmin}
+        onOpenRequests={onOpenRequests}
       />
-      <MessageList messages={messages} currentUserId={currentUserId} />
+      <MessageList
+        messages={messages}
+        currentUserId={currentUserId}
+        isGroup={isGroup}
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
+        onLoadMore={onLoadMore}
+      />
       <MessageInput onSend={onSendMessage} />
     </main>
   );

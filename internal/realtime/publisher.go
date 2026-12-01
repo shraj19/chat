@@ -6,7 +6,7 @@ import (
 
 	goredis "github.com/redis/go-redis/v9"
 
-	"chat-v2/internal/message"
+	"chat-v2/internal/domain"
 )
 
 type LocalPublisher struct {
@@ -17,7 +17,7 @@ func NewLocalPublisher(hub *Hub) *LocalPublisher {
 	return &LocalPublisher{hub: hub}
 }
 
-func (p *LocalPublisher) Publish(ctx context.Context, msg *message.OutMessage) error {
+func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
 	p.hub.Broadcast(msg)
 	return nil
 }
@@ -30,15 +30,16 @@ func NewRedisPublisher(client *goredis.Client) *RedisPublisher {
 	return &RedisPublisher{client: client}
 }
 
-func (p *RedisPublisher) Publish(ctx context.Context, msg *message.OutMessage) error {
-	if p.client == nil {
+func (p *RedisPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
+	if p.client == nil || msg == nil {
 		return nil
 	}
 	payload, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
-	return p.client.Publish(ctx, "relay:conversation:"+msg.ConversationID.String(), payload).Err()
+	channel := "relay:" + string(msg.ConversationType) + ":" + msg.ConversationID.String()
+	return p.client.Publish(ctx, channel, payload).Err()
 }
 
 func (p *RedisPublisher) Subscribe(ctx context.Context, hub *Hub) error {
@@ -46,7 +47,7 @@ func (p *RedisPublisher) Subscribe(ctx context.Context, hub *Hub) error {
 		return nil
 	}
 
-	sub := p.client.PSubscribe(ctx, "relay:conversation:*")
+	sub := p.client.PSubscribe(ctx, "relay:*")
 	go func() {
 		defer sub.Close()
 		for {
@@ -57,7 +58,7 @@ func (p *RedisPublisher) Subscribe(ctx context.Context, hub *Hub) error {
 				if !ok {
 					return
 				}
-				var msg message.OutMessage
+				var msg domain.MessageEvent
 				if json.Unmarshal([]byte(redisMsg.Payload), &msg) == nil {
 					hub.Broadcast(&msg)
 				}

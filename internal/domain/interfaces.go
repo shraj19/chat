@@ -221,6 +221,7 @@ type MessageEvent struct {
 	ConversationType ConversationType `json:"conversation_type"`
 	Content          string           `json:"content"`
 	CreatedAt        time.Time        `json:"created_at"`
+	ClientMsgID 	 string           `json:"client_id,omitempty"` // Optional client-provided ID for deduplication
 }
 
 // EventPublisher publishes events for real-time delivery.

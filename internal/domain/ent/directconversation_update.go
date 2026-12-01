@@ -30,16 +30,16 @@ func (_u *DirectConversationUpdate) Where(ps ...predicate.DirectConversation) *D
 	return _u
 }
 
-// SetType sets the "type" field.
-func (_u *DirectConversationUpdate) SetType(v directconversation.Type) *DirectConversationUpdate {
-	_u.mutation.SetType(v)
+// SetChatType sets the "chat_type" field.
+func (_u *DirectConversationUpdate) SetChatType(v directconversation.ChatType) *DirectConversationUpdate {
+	_u.mutation.SetChatType(v)
 	return _u
 }
 
-// SetNillableType sets the "type" field if the given value is not nil.
-func (_u *DirectConversationUpdate) SetNillableType(v *directconversation.Type) *DirectConversationUpdate {
+// SetNillableChatType sets the "chat_type" field if the given value is not nil.
+func (_u *DirectConversationUpdate) SetNillableChatType(v *directconversation.ChatType) *DirectConversationUpdate {
 	if v != nil {
-		_u.SetType(*v)
+		_u.SetChatType(*v)
 	}
 	return _u
 }
@@ -262,9 +262,9 @@ func (_u *DirectConversationUpdate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *DirectConversationUpdate) check() error {
-	if v, ok := _u.mutation.GetType(); ok {
-		if err := directconversation.TypeValidator(v); err != nil {
-			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.type": %w`, err)}
+	if v, ok := _u.mutation.ChatType(); ok {
+		if err := directconversation.ChatTypeValidator(v); err != nil {
+			return &ValidationError{Name: "chat_type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.chat_type": %w`, err)}
 		}
 	}
 	if _u.mutation.User1Cleared() && len(_u.mutation.User1IDs()) > 0 {
@@ -288,8 +288,8 @@ func (_u *DirectConversationUpdate) sqlSave(ctx context.Context) (_node int, err
 			}
 		}
 	}
-	if value, ok := _u.mutation.GetType(); ok {
-		_spec.SetField(directconversation.FieldType, field.TypeEnum, value)
+	if value, ok := _u.mutation.ChatType(); ok {
+		_spec.SetField(directconversation.FieldChatType, field.TypeEnum, value)
 	}
 	if value, ok := _u.mutation.User1Alias(); ok {
 		_spec.SetField(directconversation.FieldUser1Alias, field.TypeString, value)
@@ -408,16 +408,16 @@ type DirectConversationUpdateOne struct {
 	mutation *DirectConversationMutation
 }
 
-// SetType sets the "type" field.
-func (_u *DirectConversationUpdateOne) SetType(v directconversation.Type) *DirectConversationUpdateOne {
-	_u.mutation.SetType(v)
+// SetChatType sets the "chat_type" field.
+func (_u *DirectConversationUpdateOne) SetChatType(v directconversation.ChatType) *DirectConversationUpdateOne {
+	_u.mutation.SetChatType(v)
 	return _u
 }
 
-// SetNillableType sets the "type" field if the given value is not nil.
-func (_u *DirectConversationUpdateOne) SetNillableType(v *directconversation.Type) *DirectConversationUpdateOne {
+// SetNillableChatType sets the "chat_type" field if the given value is not nil.
+func (_u *DirectConversationUpdateOne) SetNillableChatType(v *directconversation.ChatType) *DirectConversationUpdateOne {
 	if v != nil {
-		_u.SetType(*v)
+		_u.SetChatType(*v)
 	}
 	return _u
 }
@@ -653,9 +653,9 @@ func (_u *DirectConversationUpdateOne) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *DirectConversationUpdateOne) check() error {
-	if v, ok := _u.mutation.GetType(); ok {
-		if err := directconversation.TypeValidator(v); err != nil {
-			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.type": %w`, err)}
+	if v, ok := _u.mutation.ChatType(); ok {
+		if err := directconversation.ChatTypeValidator(v); err != nil {
+			return &ValidationError{Name: "chat_type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.chat_type": %w`, err)}
 		}
 	}
 	if _u.mutation.User1Cleared() && len(_u.mutation.User1IDs()) > 0 {
@@ -696,8 +696,8 @@ func (_u *DirectConversationUpdateOne) sqlSave(ctx context.Context) (_node *Dire
 			}
 		}
 	}
-	if value, ok := _u.mutation.GetType(); ok {
-		_spec.SetField(directconversation.FieldType, field.TypeEnum, value)
+	if value, ok := _u.mutation.ChatType(); ok {
+		_spec.SetField(directconversation.FieldChatType, field.TypeEnum, value)
 	}
 	if value, ok := _u.mutation.User1Alias(); ok {
 		_spec.SetField(directconversation.FieldUser1Alias, field.TypeString, value)

@@ -1,8 +1,15 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import { authApi, type User } from "@/lib/api";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  type ReactNode,
+} from "react";
+import { authApi } from "@/lib/api";
+import type { ApiUser } from "@/types/api";
 
 interface AuthContextType {
-  user: User | null;
+  user: ApiUser | null;
   isLoading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
@@ -12,31 +19,38 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<ApiUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   // Check if user is logged in on mount
   useEffect(() => {
     authApi
       .me()
-      .then((res) => setUser(res.data))
+      .then((me) => setUser({ ...me, id: me.id || me.user_id || "" }))
       .catch(() => setUser(null))
       .finally(() => setIsLoading(false));
+  }, []);
+
+  // Clear session state if any API call returns 401
+  useEffect(() => {
+    const handleUnauthorized = () => setUser(null);
+    window.addEventListener("relay:unauthorized", handleUnauthorized);
+    return () =>
+      window.removeEventListener("relay:unauthorized", handleUnauthorized);
   }, []);
 
   const login = async (username: string, password: string) => {
     const res = await authApi.login({ username, password });
     setUser({
-      user_id: res.data.user_id,
-      username: res.data.username,
-      email: res.data.email,
-      created_at: res.data.created_at,
+      id: res.user_id,
+      user_id: res.user_id,
+      username: res.username,
+      email: res.email,
     });
   };
 
   const register = async (username: string, email: string, password: string) => {
     await authApi.register({ username, email, password });
-    // After registration, login to get the cookie
     await login(username, password);
   };
 

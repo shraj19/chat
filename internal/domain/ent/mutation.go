@@ -1374,7 +1374,7 @@ type DirectConversationMutation struct {
 	op                     Op
 	typ                    string
 	id                     *uuid.UUID
-	_type                  *directconversation.Type
+	chat_type              *directconversation.ChatType
 	user1_alias            *string
 	user2_alias            *string
 	converted_to_dm        *bool
@@ -1497,40 +1497,40 @@ func (m *DirectConversationMutation) IDs(ctx context.Context) ([]uuid.UUID, erro
 	}
 }
 
-// SetType sets the "type" field.
-func (m *DirectConversationMutation) SetType(d directconversation.Type) {
-	m._type = &d
+// SetChatType sets the "chat_type" field.
+func (m *DirectConversationMutation) SetChatType(dt directconversation.ChatType) {
+	m.chat_type = &dt
 }
 
-// GetType returns the value of the "type" field in the mutation.
-func (m *DirectConversationMutation) GetType() (r directconversation.Type, exists bool) {
-	v := m._type
+// ChatType returns the value of the "chat_type" field in the mutation.
+func (m *DirectConversationMutation) ChatType() (r directconversation.ChatType, exists bool) {
+	v := m.chat_type
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldType returns the old "type" field's value of the DirectConversation entity.
+// OldChatType returns the old "chat_type" field's value of the DirectConversation entity.
 // If the DirectConversation object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *DirectConversationMutation) OldType(ctx context.Context) (v directconversation.Type, err error) {
+func (m *DirectConversationMutation) OldChatType(ctx context.Context) (v directconversation.ChatType, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldType is only allowed on UpdateOne operations")
+		return v, errors.New("OldChatType is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldType requires an ID field in the mutation")
+		return v, errors.New("OldChatType requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldType: %w", err)
+		return v, fmt.Errorf("querying old value for OldChatType: %w", err)
 	}
-	return oldValue.Type, nil
+	return oldValue.ChatType, nil
 }
 
-// ResetType resets all changes to the "type" field.
-func (m *DirectConversationMutation) ResetType() {
-	m._type = nil
+// ResetChatType resets all changes to the "chat_type" field.
+func (m *DirectConversationMutation) ResetChatType() {
+	m.chat_type = nil
 }
 
 // SetUser1ID sets the "user1_id" field.
@@ -2060,8 +2060,8 @@ func (m *DirectConversationMutation) Type() string {
 // AddedFields().
 func (m *DirectConversationMutation) Fields() []string {
 	fields := make([]string, 0, 11)
-	if m._type != nil {
-		fields = append(fields, directconversation.FieldType)
+	if m.chat_type != nil {
+		fields = append(fields, directconversation.FieldChatType)
 	}
 	if m.user1 != nil {
 		fields = append(fields, directconversation.FieldUser1ID)
@@ -2101,8 +2101,8 @@ func (m *DirectConversationMutation) Fields() []string {
 // schema.
 func (m *DirectConversationMutation) Field(name string) (ent.Value, bool) {
 	switch name {
-	case directconversation.FieldType:
-		return m.GetType()
+	case directconversation.FieldChatType:
+		return m.ChatType()
 	case directconversation.FieldUser1ID:
 		return m.User1ID()
 	case directconversation.FieldUser2ID:
@@ -2132,8 +2132,8 @@ func (m *DirectConversationMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *DirectConversationMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
-	case directconversation.FieldType:
-		return m.OldType(ctx)
+	case directconversation.FieldChatType:
+		return m.OldChatType(ctx)
 	case directconversation.FieldUser1ID:
 		return m.OldUser1ID(ctx)
 	case directconversation.FieldUser2ID:
@@ -2163,12 +2163,12 @@ func (m *DirectConversationMutation) OldField(ctx context.Context, name string) 
 // type.
 func (m *DirectConversationMutation) SetField(name string, value ent.Value) error {
 	switch name {
-	case directconversation.FieldType:
-		v, ok := value.(directconversation.Type)
+	case directconversation.FieldChatType:
+		v, ok := value.(directconversation.ChatType)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetType(v)
+		m.SetChatType(v)
 		return nil
 	case directconversation.FieldUser1ID:
 		v, ok := value.(uuid.UUID)
@@ -2328,8 +2328,8 @@ func (m *DirectConversationMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *DirectConversationMutation) ResetField(name string) error {
 	switch name {
-	case directconversation.FieldType:
-		m.ResetType()
+	case directconversation.FieldChatType:
+		m.ResetChatType()
 		return nil
 	case directconversation.FieldUser1ID:
 		m.ResetUser1ID()

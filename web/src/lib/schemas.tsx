@@ -10,7 +10,6 @@ export const registerSchema = z.object(
         .describe("The user's username"),
 
         email: z
-        .string()
         .email("Please enter a valid email address")
         .describe("The user's email address"),
         

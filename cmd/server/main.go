@@ -16,15 +16,19 @@ import (
 	"chat-v2/internal/auth"
 	"chat-v2/internal/config"
 	"chat-v2/internal/conversation"
+	"chat-v2/internal/dm"
+	"chat-v2/internal/domain"
+	"chat-v2/internal/friend"
+	"chat-v2/internal/group"
 	"chat-v2/internal/message"
 	"chat-v2/internal/metrics"
 	"chat-v2/internal/middleware"
 	"chat-v2/internal/pkg/logger"
 	"chat-v2/internal/realtime"
+	"chat-v2/internal/storage/mongo"
 	"chat-v2/internal/storage/postgres"
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/user"
-	"chat-v2/internal/storage/mongo"
 )
 
 func main() {
@@ -81,19 +85,25 @@ func main() {
 	// Init repositories
 	userRepo := user.NewRepository(db)
 	convRepo := conversation.NewRepository(db)
-	
+
 	// Legacy Ent-based message repo (used by existing service/handler)
 	msgRepoLegacy := message.NewRepository(db)
-	
+
 	// New MongoDB message repo (for new DM/Group APIs)
+	var mongoMsgRepo *message.MongoRepository
 	if mongoClient != nil {
-		mongoMsgRepo := message.NewMongoRepository(mongoClient)
+		mongoMsgRepo = message.NewMongoRepository(mongoClient)
 		idxCtx, idxCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := mongoMsgRepo.EnsureIndexes(idxCtx); err != nil {
 			logger.Warn("Failed to ensure MongoDB message indexes", "error", err)
 		}
 		idxCancel()
 	}
+
+	// DM / Group / Friend repositories (ent-based)
+	dmRepo := dm.NewRepository(db)
+	groupRepo := group.NewRepository(db)
+	friendRepo := friend.NewRepository(db)
 
 	// Init JWT
 	jwtMaker, err := auth.NewJWTMaker(cfg.JWTSecret)
@@ -117,7 +127,7 @@ func main() {
 	go hub.StartIdleChecker(5*time.Minute, 1*time.Minute)
 
 	// Init publisher
-	var publisher message.EventPublisher
+	var publisher domain.EventPublisher
 	if redisClient != nil {
 		redisPub := realtime.NewRedisPublisher(redisClient)
 		if err := redisPub.Subscribe(context.Background(), hub); err != nil {
@@ -137,14 +147,28 @@ func main() {
 	if redisClient != nil {
 		dedup = redis.NewDedupChecker(redisClient)
 	}
-	msgService := message.NewService(msgRepoLegacy, participantCache, publisher, dedup)
-	cachedMsgService := message.NewCachedService(msgService, msgCache)
+	var cachedMsgService *message.CachedService
+	if mongoMsgRepo != nil {
+		msgService := message.NewService(mongoMsgRepo, dmRepo, groupRepo, publisher, dedup)
+		cachedMsgService = message.NewCachedService(msgService, msgCache)
+	}
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
 	convHandler := conversation.NewHandler(convRepo, userRepo, presenceStore, participantCache)
 	msgHandler := message.NewHandler(msgRepoLegacy, participantCache, msgCache)
-	wsHandler := realtime.NewHandler(hub, convRepo, participantCache, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
+	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
+
+	// DM / Group handlers (need mongoMsgRepo; skip if MongoDB unavailable)
+	var dmHandler *dm.Handler
+	var groupHandler *group.Handler
+	if mongoMsgRepo != nil {
+		dmHandler = dm.NewHandler(dmRepo, mongoMsgRepo)
+		groupHandler = group.NewHandler(groupRepo, mongoMsgRepo)
+	}
+
+	// Friend handler (ent-only, no MongoDB dependency)
+	friendHandler := friend.NewHandler(friendRepo)
 
 	// Setup routes
 	mux := http.NewServeMux()
@@ -176,6 +200,32 @@ func main() {
 	mux.Handle("POST /api/conversation/leave", apiRL(authMW(convHandler.Leave())))
 	mux.Handle("GET /api/conversation/members", apiRL(authMW(convHandler.Members())))
 	mux.Handle("GET /api/conversation/messages", apiRL(authMW(msgHandler.List())))
+
+	// DM routes
+	if dmHandler != nil {
+		mux.Handle("POST /api/dm/create", apiRL(authMW(dmHandler.Create())))
+		mux.Handle("GET /api/dm/list", apiRL(authMW(dmHandler.List())))
+		mux.Handle("GET /api/dm/{id}/messages", apiRL(authMW(dmHandler.Messages())))
+	}
+
+	// Group routes
+	if groupHandler != nil {
+		mux.Handle("POST /api/group/create", apiRL(authMW(groupHandler.Create())))
+		mux.Handle("GET /api/group/list", apiRL(authMW(groupHandler.List())))
+		mux.Handle("GET /api/group/public", apiRL(authMW(groupHandler.Public())))
+		mux.Handle("GET /api/group/{id}/messages", apiRL(authMW(groupHandler.GetMessages())))
+		mux.Handle("POST /api/group/{id}/join", apiRL(authMW(groupHandler.Join())))
+		mux.Handle("GET /api/group/{id}/requests", apiRL(authMW(groupHandler.PendingRequests())))
+		mux.Handle("POST /api/group/{id}/requests/{requestId}/reject", apiRL(authMW(groupHandler.RejectRequest())))
+		mux.Handle("POST /api/group/{id}/requests/{requestId}/approve", apiRL(authMW(groupHandler.ApproveRequest())))
+	}
+
+	// Friend routes
+	mux.Handle("POST /api/friend/request", apiRL(authMW(friendHandler.Request())))
+	mux.Handle("POST /api/friend/{id}/accept", apiRL(authMW(friendHandler.Accept())))
+	mux.Handle("POST /api/friend/{id}/reject", apiRL(authMW(friendHandler.Reject())))
+	mux.Handle("GET /api/friend/pending", apiRL(authMW(friendHandler.Pending())))
+	mux.Handle("GET /api/friend/list", apiRL(authMW(friendHandler.List())))
 
 	// Presence
 	mux.Handle("GET /api/presence", apiRL(authMW(convHandler.Presence())))

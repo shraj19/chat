@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"chat-v2/internal/domain/ent"
+	"chat-v2/internal/domain"
 	"chat-v2/internal/pkg/logger"
 )
 
@@ -16,56 +16,70 @@ var (
 	ErrNotParticipant   = errors.New("not a participant")
 	ErrInvalidMessage   = errors.New("invalid message")
 	ErrDuplicateMessage = errors.New("duplicate message")
+	ErrInvalidTarget    = errors.New("invalid conversation target")
 )
 
-type Service struct {
-	msgCreator       MessageCreator
-	participantCache ParticipantChecker
-	publisher        EventPublisher
-	dedup            DedupChecker
+// DMTargetRepo provides membership checks and metadata updates for direct conversations.
+type DMTargetRepo interface {
+	IsParticipant(ctx context.Context, dmID, userID uuid.UUID) (bool, error)
+	UpdateLastMessage(ctx context.Context, dmID, senderID uuid.UUID, content string, at time.Time) error
 }
 
-// MessageCreator creates messages.
-type MessageCreator interface {
-	Create(ctx context.Context, conversationID, senderID uuid.UUID, content string) (*ent.Message, error)
+// GroupTargetRepo provides membership checks and metadata updates for group conversations.
+type GroupTargetRepo interface {
+	IsMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error)
+	UpdateLastMessage(ctx context.Context, groupID, senderID uuid.UUID, content string, at time.Time) error
 }
 
-// DedupChecker handles message deduplication.
+// DedupChecker handles message deduplication via client-provided IDs.
 type DedupChecker interface {
-	IsDuplicate(ctx context.Context, clientID string) (bool, error)
+	IsDuplicate(ctx context.Context, clientMsgID string) (bool, error)
 }
 
-type EventPublisher interface {
-	Publish(ctx context.Context, msg *OutMessage) error
+// Service handles sending messages to both DM and group conversations,
+// persisting them in MongoDB, updating Postgres metadata, and publishing events.
+type Service struct {
+	msgRepo   domain.MessageRepository
+	dmRepo    DMTargetRepo
+	groupRepo GroupTargetRepo
+	publisher domain.EventPublisher
+	dedup     DedupChecker
 }
 
-type OutMessage struct {
-	Type           string    `json:"type"`
-	ID             uuid.UUID `json:"id"`
-	SenderID       uuid.UUID `json:"sender_id"`
-	SenderUsername string    `json:"sender_username"`
-	ConversationID uuid.UUID `json:"conversation_id"`
-	Content        string    `json:"content"`
-	CreatedAt      time.Time `json:"created_at"`
-}
-
-func NewService(msgCreator MessageCreator, participantCache ParticipantChecker, publisher EventPublisher, dedup DedupChecker) *Service {
+// NewService creates a unified message Service for DM and group targets.
+func NewService(
+	msgRepo domain.MessageRepository,
+	dmRepo DMTargetRepo,
+	groupRepo GroupTargetRepo,
+	publisher domain.EventPublisher,
+	dedup DedupChecker,
+) *Service {
 	return &Service{
-		msgCreator:       msgCreator,
-		participantCache: participantCache,
-		publisher:        publisher,
-		dedup:            dedup,
+		msgRepo:   msgRepo,
+		dmRepo:    dmRepo,
+		groupRepo: groupRepo,
+		publisher: publisher,
+		dedup:     dedup,
 	}
 }
 
-func (s *Service) Create(ctx context.Context, userID, conversationID uuid.UUID, content, username, clientID string) (*OutMessage, error) {
-	if userID == uuid.Nil || conversationID == uuid.Nil || strings.TrimSpace(content) == "" {
+// Send validates, authorizes, persists, and publishes a message for a DM or group target.
+func (s *Service) Send(
+	ctx context.Context,
+	userID, targetID uuid.UUID,
+	targetType domain.ConversationType,
+	content, username, clientMsgID string,
+) (*domain.MessageEvent, error) {
+	if userID == uuid.Nil || targetID == uuid.Nil || strings.TrimSpace(content) == "" {
 		return nil, ErrInvalidMessage
+	}
+	if !targetType.IsValid() {
+		return nil, ErrInvalidTarget
 	}
 
 	// Idempotency check
-	if clientID != "" && s.dedup != nil {
-		isDup, err := s.dedup.IsDuplicate(ctx, clientID)
+	if clientMsgID != "" && s.dedup != nil {
+		isDup, err := s.dedup.IsDuplicate(ctx, clientMsgID)
 		if err != nil {
 			logger.Warn("Dedup check failed", "error", err)
 		} else if isDup {
@@ -73,35 +87,74 @@ func (s *Service) Create(ctx context.Context, userID, conversationID uuid.UUID, 
 		}
 	}
 
-	// Participant check
-	isParticipant, err := s.participantCache.IsParticipant(ctx, conversationID, userID)
+	// Authorize sender against the target conversation
+	var (
+		authorized bool
+		err        error
+	)
+	switch targetType {
+	case domain.ConversationTypeDM:
+		if s.dmRepo == nil {
+			return nil, ErrInvalidTarget
+		}
+		authorized, err = s.dmRepo.IsParticipant(ctx, targetID, userID)
+	case domain.ConversationTypeGroup:
+		if s.groupRepo == nil {
+			return nil, ErrInvalidTarget
+		}
+		authorized, err = s.groupRepo.IsMember(ctx, targetID, userID)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !isParticipant {
+	if !authorized {
 		return nil, ErrNotParticipant
 	}
 
-	msg, err := s.msgCreator.Create(ctx, conversationID, userID, content)
-	if err != nil {
+	// Persist in MongoDB
+	msg := &domain.Message{
+		SenderID: userID,
+		Content:  content,
+	}
+	if targetType == domain.ConversationTypeDM {
+		msg.DMID = &targetID
+	} else {
+		msg.GroupID = &targetID
+	}
+
+	if err := s.msgRepo.Create(ctx, msg); err != nil {
 		return nil, err
 	}
 
-	outMsg := &OutMessage{
-		Type:           "message",
-		ID:             msg.ID,
-		SenderID:       msg.SenderID,
-		SenderUsername: username,
-		ConversationID: msg.ConversationID,
-		Content:        msg.Content,
-		CreatedAt:      msg.CreatedAt,
+	// Best-effort update of last_message_* metadata in Postgres
+	switch targetType {
+	case domain.ConversationTypeDM:
+		if err := s.dmRepo.UpdateLastMessage(ctx, targetID, userID, content, msg.CreatedAt); err != nil {
+			logger.Warn("Failed to update DM last_message_at", "error", err, "dm_id", targetID)
+		}
+	case domain.ConversationTypeGroup:
+		if err := s.groupRepo.UpdateLastMessage(ctx, targetID, userID, content, msg.CreatedAt); err != nil {
+			logger.Warn("Failed to update group last_message_at", "error", err, "group_id", targetID)
+		}
+	}
+
+	event := &domain.MessageEvent{
+		Type:             "message",
+		ID:               msg.ID,
+		SenderID:         msg.SenderID,
+		SenderUsername:   username,
+		ConversationID:   targetID,
+		ConversationType: targetType,
+		Content:          msg.Content,
+		CreatedAt:        msg.CreatedAt,
+		ClientMsgID:      clientMsgID,
 	}
 
 	if s.publisher != nil {
-		if err := s.publisher.Publish(ctx, outMsg); err != nil {
+		if err := s.publisher.Publish(ctx, event); err != nil {
 			logger.Error("Failed to publish message", "error", err)
 		}
 	}
 
-	return outMsg, nil
+	return event, nil
 }

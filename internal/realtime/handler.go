@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -11,11 +12,14 @@ import (
 	"github.com/gorilla/websocket"
 
 	"chat-v2/internal/auth"
-	"chat-v2/internal/conversation"
+	"chat-v2/internal/dm"
+	"chat-v2/internal/domain"
+	"chat-v2/internal/group"
 	"chat-v2/internal/message"
 	"chat-v2/internal/metrics"
 	"chat-v2/internal/pkg/logger"
 	"chat-v2/internal/storage/redis"
+	"chat-v2/internal/user"
 )
 
 const (
@@ -32,22 +36,32 @@ var (
 
 // Handler manages websocket connections and message routing.
 type Handler struct {
-	hub              *Hub
-	convRepo         *conversation.Repository
-	participantCache *conversation.ParticipantCache
-	msgService       *message.CachedService
-	presence         *redis.PresenceStore
-	upgrader         websocket.Upgrader
+	hub        *Hub
+	userRepo   *user.Repository
+	dmRepo     *dm.Repository
+	groupRepo  *group.Repository
+	msgService *message.CachedService
+	presence   *redis.PresenceStore
+	upgrader   websocket.Upgrader
 }
 
 // NewHandler creates a new Handler instance with the provided dependencies.
-func NewHandler(hub *Hub, convRepo *conversation.Repository, participantCache *conversation.ParticipantCache, msgService *message.CachedService, presence *redis.PresenceStore, allowedOrigins []string) *Handler {
+func NewHandler(
+	hub *Hub,
+	userRepo *user.Repository,
+	dmRepo *dm.Repository,
+	groupRepo *group.Repository,
+	msgService *message.CachedService,
+	presence *redis.PresenceStore,
+	allowedOrigins []string,
+) *Handler {
 	return &Handler{
-		hub:              hub,
-		convRepo:         convRepo,
-		participantCache: participantCache,
-		msgService:       msgService,
-		presence:         presence,
+		hub:        hub,
+		userRepo:   userRepo,
+		dmRepo:     dmRepo,
+		groupRepo:  groupRepo,
+		msgService: msgService,
+		presence:   presence,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				origin := r.Header.Get("Origin")
@@ -58,16 +72,18 @@ func NewHandler(hub *Hub, convRepo *conversation.Repository, participantCache *c
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	userID, ok := auth.MustUserID(w, r)
+	if !ok {
 		return
 	}
 
-	userID, ok := auth.GetUserFromContext(r.Context())
-	if !ok {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	user, err := h.userRepo.GetByID(r.Context(), userID)
+	if err != nil {
+		logger.Error("Failed to fetch user for WebSocket connection", "error", err, "user_id", userID)
+		http.Error(w, "Failed to fetch user", http.StatusInternalServerError)
 		return
 	}
+	username := user.Username
 
 	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -75,7 +91,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	username := r.URL.Query().Get("username")
 	client := NewClient(conn, userID, username)
 
 	logger.Info("WebSocket connection established",
@@ -90,7 +105,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// We can't defer the decrement here because we want to ensure it happens when
 	// the client disconnects, not when this function exits.
 	// decrement is in client.Close() which is called in readPump and writePump when the connection is closed.
-	// also it is idempotent, so if it is called multiple times, it will not decrement below 0.
+	// also it is idempotent to handle multiple calls to Close() gracefully.
 
 	h.hub.Register(client)
 	go h.writePump(client)
@@ -209,17 +224,18 @@ func (h *Handler) readPump(client *Client) {
 
 // incomingMessage represents the structure of messages received from clients over the websocket connection.
 type incomingMessage struct {
-	Type           string    `json:"type"`
-	ConversationID uuid.UUID `json:"conversation_id"`
-	Content        string    `json:"content"`
-	Username       string    `json:"username"`
-	ClientID       string    `json:"client_id"`
+	Type             string                  `json:"type"`
+	ConversationID   uuid.UUID               `json:"conversation_id"`
+	ConversationType domain.ConversationType `json:"conversation_type"`
+	Content          string                  `json:"content"`
+	Username         string                  `json:"username"`
+	ClientMsgID      string                  `json:"client_id"` // Client-provided ID for deduplication
 }
 
 // handleMessage processes incoming messages based on their type and performs the appropriate actions.
 func (h *Handler) handleMessage(client *Client, data []byte) {
 	var msg incomingMessage
-	if err := json.Unmarshal(data, &msg); err != nil || msg.ConversationID == uuid.Nil {
+	if err := json.Unmarshal(data, &msg); err != nil || msg.ConversationID == uuid.Nil || !msg.ConversationType.IsValid() {
 		return
 	}
 
@@ -232,31 +248,59 @@ func (h *Handler) handleMessage(client *Client, data []byte) {
 
 	switch msg.Type {
 	case "message":
-		if msg.Content == "" {
+		if msg.Content == "" || h.msgService == nil {
 			return
 		}
 
-		_, err := h.msgService.Create(context.Background(), client.UserID(), msg.ConversationID, msg.Content, msg.Username, msg.ClientID)
+		_, err := h.msgService.Send(context.Background(), client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, msg.Username, msg.ClientMsgID)
 		if err != nil {
-			logger.Error("Failed to create message",
+			logger.Error("Failed to send message",
 				"error", err,
 				"session_id", client.SessionID(),
 				"user_id", client.UserID(),
 				"conversation_id", msg.ConversationID,
+				"conversation_type", msg.ConversationType,
 			)
 		}
 
-	case "subscribe":
-		if ok, _ := h.participantCache.IsParticipant(context.Background(), msg.ConversationID, client.UserID()); ok {
-			h.hub.Subscribe(client, msg.ConversationID)
+		if err != nil && !errors.Is(err, message.ErrDuplicateMessage) {
+			errMsg, _ := json.Marshal(map[string]string{
+				"type":      "error",
+				"client_id": msg.ClientMsgID,
+				"error":     "failed to send message",
+			})
+			client.SendMessage(errMsg)
 		}
-		// Send an acknowledgment back to the client for the subscription request.
-		// or send an error message if the subscription failed.
+
+	case "subscribe":
+		if h.isAuthorized(context.Background(), msg.ConversationType, msg.ConversationID, client.UserID()) {
+			h.hub.Subscribe(client, msg.ConversationType, msg.ConversationID)
+		} else {
+			errMsg, _ := json.Marshal(map[string]string{"type": "error", "message": "not authorized to subscribe"})
+			client.SendMessage(errMsg)
+		}
 
 	case "unsubscribe":
-		h.hub.Unsubscribe(client, msg.ConversationID)
-		// Send an acknowledgment back to the client for the unsubscription request.
-		// or send an error message if the unsubscription failed.
+		h.hub.Unsubscribe(client, msg.ConversationType, msg.ConversationID)
+	}
+}
+
+func (h *Handler) isAuthorized(ctx context.Context, convType domain.ConversationType, targetID, userID uuid.UUID) bool {
+	switch convType {
+	case domain.ConversationTypeDM:
+		if h.dmRepo == nil {
+			return false
+		}
+		ok, err := h.dmRepo.IsParticipant(ctx, targetID, userID)
+		return err == nil && ok
+	case domain.ConversationTypeGroup:
+		if h.groupRepo == nil {
+			return false
+		}
+		ok, err := h.groupRepo.IsMember(ctx, targetID, userID)
+		return err == nil && ok
+	default:
+		return false
 	}
 }
 

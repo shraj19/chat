@@ -2,11 +2,16 @@ interface MessageBubbleProps {
   content: string;
   timestamp: string;
   isOwn: boolean;
+  /** Group messages only: display name shown above the bubble. */
+  senderName?: string;
 }
 
-function MessageBubble({ content, timestamp, isOwn }: MessageBubbleProps) {
+function MessageBubble({ content, timestamp, isOwn, senderName }: MessageBubbleProps) {
   return (
-    <div className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
+    <div className={`flex flex-col ${isOwn ? "items-end" : "items-start"}`}>
+      {!isOwn && senderName && (
+        <span className="text-xs text-gray-400 mb-1 ml-1">{senderName}</span>
+      )}
       <div
         className={`px-4 py-2 max-w-xs lg:max-w-md ${
           isOwn

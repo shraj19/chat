@@ -7,15 +7,21 @@ import (
 
 	"github.com/google/uuid"
 
-	"chat-v2/internal/message"
+	"chat-v2/internal/domain"
 	"chat-v2/internal/pkg/logger"
 )
+
+// ChannelKey uniquely identifies a real-time subscription target by channel type and ID.
+type ChannelKey struct {
+	Type domain.ConversationType
+	ID   uuid.UUID
+}
 
 // Hub manages all websocket connections and routes messages to the appropriate clients.
 type Hub struct {
 	clients                 map[*Client]struct{}
-	conversationSubscribers map[uuid.UUID]map[*Client]struct{}
-	clientSubscriptions     map[*Client]map[uuid.UUID]struct{}
+	conversationSubscribers map[ChannelKey]map[*Client]struct{}
+	clientSubscriptions     map[*Client]map[ChannelKey]struct{}
 
 	register    chan *Client
 	unregister  chan *Client
@@ -32,21 +38,21 @@ type Hub struct {
 }
 
 type subscriptionRequest struct {
-	client         *Client
-	conversationID uuid.UUID
-	done           chan struct{}
+	client *Client
+	key    ChannelKey
+	done   chan struct{}
 }
 
 type broadcastRequest struct {
-	message        []byte
-	conversationID uuid.UUID
+	message []byte
+	key     ChannelKey
 }
 
 func NewHub() *Hub {
 	return &Hub{
 		clients:                 make(map[*Client]struct{}),
-		conversationSubscribers: make(map[uuid.UUID]map[*Client]struct{}),
-		clientSubscriptions:     make(map[*Client]map[uuid.UUID]struct{}),
+		conversationSubscribers: make(map[ChannelKey]map[*Client]struct{}),
+		clientSubscriptions:     make(map[*Client]map[ChannelKey]struct{}),
 		register:                make(chan *Client),
 		unregister:              make(chan *Client),
 		subscribe:               make(chan subscriptionRequest),
@@ -55,13 +61,11 @@ func NewHub() *Hub {
 		stop:                    make(chan struct{}),
 		done:                    make(chan struct{}),
 		checkIdleClients:        make(chan struct{}),
-		idleTimeout:             5 * time.Minute, // Default idle timeout; can be adjusted as needed
+		idleTimeout:             5 * time.Minute,
 	}
 }
 
 // Run starts the main event loop for the Hub.
-// It listens for register, unregister, subscribe, unsubscribe, and broadcast requests,
-// and processes them accordingly. The loop continues until the stop channel is closed.
 func (h *Hub) Run() {
 	defer close(h.done)
 
@@ -99,23 +103,19 @@ func (h *Hub) Run() {
 	}
 }
 
-// handleUnregister removes a client from the Hub, unsubscribes it from all conversations,
+// handleUnregister removes a client from the Hub, unsubscribes it from all channels,
 // and closes its send channel.
-//
-// Safe to call multiple times — the map check guards against double-close.
-// Invariant: SendMessage must only be called from inside Hub instance (via handleBroadcast),
-// never after unregister. If SendMessage becomes public/external, add sync.Once protection.
 func (h *Hub) handleUnregister(client *Client) {
 	if _, ok := h.clients[client]; !ok {
 		return
 	}
 
 	if subs, ok := h.clientSubscriptions[client]; ok {
-		for convID := range subs {
-			if clients, ok := h.conversationSubscribers[convID]; ok {
+		for key := range subs {
+			if clients, ok := h.conversationSubscribers[key]; ok {
 				delete(clients, client)
 				if len(clients) == 0 {
-					delete(h.conversationSubscribers, convID)
+					delete(h.conversationSubscribers, key)
 				}
 			}
 		}
@@ -126,46 +126,45 @@ func (h *Hub) handleUnregister(client *Client) {
 	close(client.send)
 }
 
-// handleSubscribe adds a client to the list of subscribers for a specific conversation.
-// It sends an acknowledgment back to the client once the subscription is successful.
+// handleSubscribe adds a client to the list of subscribers for a specific channel.
 func (h *Hub) handleSubscribe(req subscriptionRequest) {
 	if _, ok := h.clients[req.client]; !ok {
 		h.clients[req.client] = struct{}{}
 	}
 
-	if _, ok := h.conversationSubscribers[req.conversationID]; !ok {
-		h.conversationSubscribers[req.conversationID] = make(map[*Client]struct{})
+	if _, ok := h.conversationSubscribers[req.key]; !ok {
+		h.conversationSubscribers[req.key] = make(map[*Client]struct{})
 	}
-	h.conversationSubscribers[req.conversationID][req.client] = struct{}{}
+	h.conversationSubscribers[req.key][req.client] = struct{}{}
 
 	if _, ok := h.clientSubscriptions[req.client]; !ok {
-		h.clientSubscriptions[req.client] = make(map[uuid.UUID]struct{})
+		h.clientSubscriptions[req.client] = make(map[ChannelKey]struct{})
 	}
-	h.clientSubscriptions[req.client][req.conversationID] = struct{}{}
+	h.clientSubscriptions[req.client][req.key] = struct{}{}
 
 	req.done <- struct{}{}
 
 	ack := map[string]string{
-		"type":            "subscribe_ack",
-		"conversation_id": req.conversationID.String(),
+		"type":              "subscribe_ack",
+		"conversation_id":   req.key.ID.String(),
+		"conversation_type": string(req.key.Type),
 	}
 	if b, err := json.Marshal(ack); err == nil {
 		req.client.SendMessage(b)
 	}
 }
 
-// handleUnsubscribe removes a client from the list of subscribers for a specific conversation.
-// It sends an acknowledgment back to the client once the unsubscription is successful.
+// handleUnsubscribe removes a client from the list of subscribers for a specific channel.
 func (h *Hub) handleUnsubscribe(req subscriptionRequest) {
-	if clients, ok := h.conversationSubscribers[req.conversationID]; ok {
+	if clients, ok := h.conversationSubscribers[req.key]; ok {
 		delete(clients, req.client)
 		if len(clients) == 0 {
-			delete(h.conversationSubscribers, req.conversationID)
+			delete(h.conversationSubscribers, req.key)
 		}
 	}
 
 	if subs, ok := h.clientSubscriptions[req.client]; ok {
-		delete(subs, req.conversationID)
+		delete(subs, req.key)
 		if len(subs) == 0 {
 			delete(h.clientSubscriptions, req.client)
 		}
@@ -174,18 +173,18 @@ func (h *Hub) handleUnsubscribe(req subscriptionRequest) {
 	req.done <- struct{}{}
 
 	ack := map[string]string{
-		"type":            "unsubscribe_ack",
-		"conversation_id": req.conversationID.String(),
+		"type":              "unsubscribe_ack",
+		"conversation_id":   req.key.ID.String(),
+		"conversation_type": string(req.key.Type),
 	}
 	if b, err := json.Marshal(ack); err == nil {
 		req.client.SendMessage(b)
 	}
 }
 
-// handleBroadcast sends a message to all clients subscribed to a specific conversation.
-// If a client's send buffer is full, it logs a warning and unregisters the client.
+// handleBroadcast sends a message to all clients subscribed to a specific channel.
 func (h *Hub) handleBroadcast(req broadcastRequest) {
-	clients, ok := h.conversationSubscribers[req.conversationID]
+	clients, ok := h.conversationSubscribers[req.key]
 	if !ok {
 		return
 	}
@@ -200,8 +199,8 @@ func (h *Hub) handleBroadcast(req broadcastRequest) {
 	}
 }
 
-// Broadcast sends a message to all clients subscribed to a specific conversation.
-func (h *Hub) Broadcast(msg *message.OutMessage) {
+// Broadcast sends a message event to all clients subscribed to its target channel.
+func (h *Hub) Broadcast(msg *domain.MessageEvent) {
 	if h == nil || msg == nil {
 		return
 	}
@@ -213,22 +212,33 @@ func (h *Hub) Broadcast(msg *message.OutMessage) {
 	}
 
 	h.broadcast <- broadcastRequest{
-		message:        payload,
-		conversationID: msg.ConversationID,
+		message: payload,
+		key: ChannelKey{
+			Type: msg.ConversationType,
+			ID:   msg.ConversationID,
+		},
 	}
 }
 
-// Subscribe adds a client to the list of subscribers for a specific conversation.
-func (h *Hub) Subscribe(client *Client, conversationID uuid.UUID) {
+// Subscribe adds a client to the list of subscribers for a specific channel.
+func (h *Hub) Subscribe(client *Client, convType domain.ConversationType, targetID uuid.UUID) {
 	done := make(chan struct{})
-	h.subscribe <- subscriptionRequest{client: client, conversationID: conversationID, done: done}
+	h.subscribe <- subscriptionRequest{
+		client: client,
+		key:    ChannelKey{Type: convType, ID: targetID},
+		done:   done,
+	}
 	<-done
 }
 
-// Unsubscribe removes a client from the list of subscribers for a specific conversation.
-func (h *Hub) Unsubscribe(client *Client, conversationID uuid.UUID) {
+// Unsubscribe removes a client from the list of subscribers for a specific channel.
+func (h *Hub) Unsubscribe(client *Client, convType domain.ConversationType, targetID uuid.UUID) {
 	done := make(chan struct{})
-	h.unsubscribe <- subscriptionRequest{client: client, conversationID: conversationID, done: done}
+	h.unsubscribe <- subscriptionRequest{
+		client: client,
+		key:    ChannelKey{Type: convType, ID: targetID},
+		done:   done,
+	}
 	<-done
 }
 
@@ -239,16 +249,14 @@ func (h *Hub) Register(client *Client) { h.register <- client }
 func (h *Hub) Unregister(client *Client) { h.unregister <- client }
 
 // Stop signals the Hub to stop processing new requests and to clean up the resources.
-// It is Idempotent.
 func (h *Hub) Stop() {
 	h.once.Do(func() { close(h.stop) })
 }
 
-// Done returns a channel that is closed when the Hub has finished processing all requests and has cleaned up its resources.
+// Done returns a channel that is closed when the Hub has finished processing all requests.
 func (h *Hub) Done() <-chan struct{} { return h.done }
 
-// StartIdleChecker starts a goroutine that periodically checks for idle clients and unregisters them
-// if they have been inactive for longer than the specified idleTimeout.
+// StartIdleChecker starts a goroutine that periodically checks for idle clients.
 func (h *Hub) StartIdleChecker(idleTimeout, checkInterval time.Duration) {
 	ticker := time.NewTicker(checkInterval)
 	defer ticker.Stop()

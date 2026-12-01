@@ -22,16 +22,16 @@ type DirectConversationCreate struct {
 	hooks    []Hook
 }
 
-// SetType sets the "type" field.
-func (_c *DirectConversationCreate) SetType(v directconversation.Type) *DirectConversationCreate {
-	_c.mutation.SetType(v)
+// SetChatType sets the "chat_type" field.
+func (_c *DirectConversationCreate) SetChatType(v directconversation.ChatType) *DirectConversationCreate {
+	_c.mutation.SetChatType(v)
 	return _c
 }
 
-// SetNillableType sets the "type" field if the given value is not nil.
-func (_c *DirectConversationCreate) SetNillableType(v *directconversation.Type) *DirectConversationCreate {
+// SetNillableChatType sets the "chat_type" field if the given value is not nil.
+func (_c *DirectConversationCreate) SetNillableChatType(v *directconversation.ChatType) *DirectConversationCreate {
 	if v != nil {
-		_c.SetType(*v)
+		_c.SetChatType(*v)
 	}
 	return _c
 }
@@ -219,9 +219,9 @@ func (_c *DirectConversationCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *DirectConversationCreate) defaults() {
-	if _, ok := _c.mutation.GetType(); !ok {
-		v := directconversation.DefaultType
-		_c.mutation.SetType(v)
+	if _, ok := _c.mutation.ChatType(); !ok {
+		v := directconversation.DefaultChatType
+		_c.mutation.SetChatType(v)
 	}
 	if _, ok := _c.mutation.ConvertedToDm(); !ok {
 		v := directconversation.DefaultConvertedToDm
@@ -239,12 +239,12 @@ func (_c *DirectConversationCreate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *DirectConversationCreate) check() error {
-	if _, ok := _c.mutation.GetType(); !ok {
-		return &ValidationError{Name: "type", err: errors.New(`ent: missing required field "DirectConversation.type"`)}
+	if _, ok := _c.mutation.ChatType(); !ok {
+		return &ValidationError{Name: "chat_type", err: errors.New(`ent: missing required field "DirectConversation.chat_type"`)}
 	}
-	if v, ok := _c.mutation.GetType(); ok {
-		if err := directconversation.TypeValidator(v); err != nil {
-			return &ValidationError{Name: "type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.type": %w`, err)}
+	if v, ok := _c.mutation.ChatType(); ok {
+		if err := directconversation.ChatTypeValidator(v); err != nil {
+			return &ValidationError{Name: "chat_type", err: fmt.Errorf(`ent: validator failed for field "DirectConversation.chat_type": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.User1ID(); !ok {
@@ -300,9 +300,9 @@ func (_c *DirectConversationCreate) createSpec() (*DirectConversation, *sqlgraph
 		_node.ID = id
 		_spec.ID.Value = &id
 	}
-	if value, ok := _c.mutation.GetType(); ok {
-		_spec.SetField(directconversation.FieldType, field.TypeEnum, value)
-		_node.Type = value
+	if value, ok := _c.mutation.ChatType(); ok {
+		_spec.SetField(directconversation.FieldChatType, field.TypeEnum, value)
+		_node.ChatType = value
 	}
 	if value, ok := _c.mutation.User1Alias(); ok {
 		_spec.SetField(directconversation.FieldUser1Alias, field.TypeString, value)

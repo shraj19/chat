@@ -9,6 +9,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+
+	"chat-v2/internal/pkg/httpx"
 )
 
 type contextKey string
@@ -142,4 +144,14 @@ func GetUserFromContext(ctx context.Context) (uuid.UUID, bool) {
 	}
 	userID, ok := ctx.Value(userContextKey).(uuid.UUID)
 	return userID, ok
+}
+
+// internal/auth/middleware.go
+func MustUserID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	userID, ok := GetUserFromContext(r.Context())
+	if !ok || userID == uuid.Nil {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return uuid.Nil, false
+	}
+	return userID, true
 }
