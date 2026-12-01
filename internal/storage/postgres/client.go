@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/jackc/pgx/v5/stdlib" // Import the pgx driver for init function side effects
 	entsql "entgo.io/ent/dialect/sql"
 
 	"chat-v2/internal/domain/ent"

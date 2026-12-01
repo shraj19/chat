@@ -169,14 +169,17 @@ func (h *Handler) writePump(client *Client) {
 
 // readPump handles incoming messages from the client.
 func (h *Handler) readPump(client *Client) {
+	// Create a connection-scoped context that cancels when the client disconnects.
+	connCtx, cancelConn := context.WithCancel(context.Background())
 	defer func() {
+		cancelConn()
 		// any exit from readPump should unregister the client and close the connection
 		h.hub.Unregister(client)
 		client.Close()
 	}()
 
 	if h.presence != nil {
-		go h.presence.Update(context.Background(), client.UserID())
+		go h.presence.Update(connCtx, client.UserID())
 	}
 
 	client.Conn().SetReadLimit(maxMsgSize)
@@ -186,7 +189,7 @@ func (h *Handler) readPump(client *Client) {
 		// Update the last active timestamp for the client when a pong is received.
 		client.UpdateLastActive()
 		if h.presence != nil {
-			go h.presence.Update(context.Background(), client.UserID())
+			go h.presence.Update(connCtx, client.UserID())
 		}
 		return nil
 	})
@@ -218,7 +221,7 @@ func (h *Handler) readPump(client *Client) {
 		}
 
 		client.UpdateLastActive()
-		h.handleMessage(client, data)
+		h.handleMessage(connCtx, client, data)
 	}
 }
 
@@ -233,7 +236,7 @@ type incomingMessage struct {
 }
 
 // handleMessage processes incoming messages based on their type and performs the appropriate actions.
-func (h *Handler) handleMessage(client *Client, data []byte) {
+func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte) {
 	var msg incomingMessage
 	if err := json.Unmarshal(data, &msg); err != nil || msg.ConversationID == uuid.Nil || !msg.ConversationType.IsValid() {
 		return
@@ -252,7 +255,7 @@ func (h *Handler) handleMessage(client *Client, data []byte) {
 			return
 		}
 
-		_, err := h.msgService.Send(context.Background(), client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, msg.Username, msg.ClientMsgID)
+		_, err := h.msgService.Send(ctx, client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, client.Username(), msg.ClientMsgID)
 		if err != nil {
 			logger.Error("Failed to send message",
 				"error", err,
@@ -273,7 +276,7 @@ func (h *Handler) handleMessage(client *Client, data []byte) {
 		}
 
 	case "subscribe":
-		if h.isAuthorized(context.Background(), msg.ConversationType, msg.ConversationID, client.UserID()) {
+		if h.isAuthorized(ctx, msg.ConversationType, msg.ConversationID, client.UserID()) {
 			h.hub.Subscribe(client, msg.ConversationType, msg.ConversationID)
 		} else {
 			errMsg, _ := json.Marshal(map[string]string{"type": "error", "message": "not authorized to subscribe"})

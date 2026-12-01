@@ -12,10 +12,11 @@ import (
 	"chat-v2/internal/pkg/logger"
 )
 
-// client contains the state for a single websocket connection.
+// Client contains the state for a single websocket connection.
 type Client struct {
 	conn       *websocket.Conn
 	send       chan []byte // buffered channel for outbound messages
+	shutdown   chan struct{} // signals that the client is closed
 	userID     uuid.UUID
 	username   string
 	sessionID  string // unique ID for this WebSocket session (for log correlation)
@@ -30,6 +31,7 @@ func NewClient(conn *websocket.Conn, userID uuid.UUID, username string) *Client 
 	return &Client{
 		conn:       conn,
 		send:       make(chan []byte, 256),
+		shutdown:   make(chan struct{}),
 		userID:     userID,
 		username:   username,
 		sessionID:  uuid.NewString(),
@@ -46,12 +48,15 @@ func (c *Client) SessionID() string {
 // Close closes the websocket connection and cleans up resources.
 // It is safe to call Close multiple times; subsequent calls will have no effect.
 func (c *Client) Close() {
-	// sync.once ensures Idempotency.
+	// sync.once ensures idempotency.
 	c.closeOnce.Do(func() {
 		logger.Info("WebSocket connection closed",
 			"session_id", c.sessionID,
 			"user_id", c.userID,
 		)
+
+		// Signal shutdown before closing channels to prevent race.
+		close(c.shutdown)
 
 		// Decrement the active WebSocket connections metric
 		metrics.WSConnectionsActive.Dec()
@@ -63,10 +68,12 @@ func (c *Client) Close() {
 }
 
 // SendMessage sends a message to the client through the send channel of client.
-// If the send buffer is full, it logs a warning and drops the message.
+// If the send buffer is full or the client is shutting down, it logs a warning and drops the message.
 func (c *Client) SendMessage(msg []byte) {
 	select {
 	case c.send <- msg:
+	case <-c.shutdown:
+		// Client is shutting down, don't attempt to send.
 	default:
 		logger.Warn("Client send buffer full", "user_id", c.userID)
 	}

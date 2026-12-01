@@ -104,7 +104,7 @@ func (h *Hub) Run() {
 }
 
 // handleUnregister removes a client from the Hub, unsubscribes it from all channels,
-// and closes its send channel.
+// and signals it to close (via client.Close()).
 func (h *Hub) handleUnregister(client *Client) {
 	if _, ok := h.clients[client]; !ok {
 		return
@@ -123,7 +123,10 @@ func (h *Hub) handleUnregister(client *Client) {
 	}
 
 	delete(h.clients, client)
-	close(client.send)
+	
+	// Close the client, which signals shutdown and cleans up resources.
+	// Do not close client.send directly to avoid send-on-closed-channel race.
+	client.Close()
 }
 
 // handleSubscribe adds a client to the list of subscribers for a specific channel.
@@ -200,6 +203,7 @@ func (h *Hub) handleBroadcast(req broadcastRequest) {
 }
 
 // Broadcast sends a message event to all clients subscribed to its target channel.
+// Returns immediately if the Hub is shutting down.
 func (h *Hub) Broadcast(msg *domain.MessageEvent) {
 	if h == nil || msg == nil {
 		return
@@ -211,42 +215,72 @@ func (h *Hub) Broadcast(msg *domain.MessageEvent) {
 		return
 	}
 
-	h.broadcast <- broadcastRequest{
+	select {
+	case h.broadcast <- broadcastRequest{
 		message: payload,
 		key: ChannelKey{
 			Type: msg.ConversationType,
 			ID:   msg.ConversationID,
 		},
+	}:
+	case <-h.stop:
+		// Hub is shutting down, don't attempt to broadcast.
 	}
 }
 
 // Subscribe adds a client to the list of subscribers for a specific channel.
+// Returns immediately if the Hub is shutting down.
 func (h *Hub) Subscribe(client *Client, convType domain.ConversationType, targetID uuid.UUID) {
 	done := make(chan struct{})
-	h.subscribe <- subscriptionRequest{
+	select {
+	case h.subscribe <- subscriptionRequest{
 		client: client,
 		key:    ChannelKey{Type: convType, ID: targetID},
 		done:   done,
+	}:
+		<-done
+	case <-h.stop:
+		// Hub is shutting down.
 	}
-	<-done
 }
 
 // Unsubscribe removes a client from the list of subscribers for a specific channel.
+// Returns immediately if the Hub is shutting down.
 func (h *Hub) Unsubscribe(client *Client, convType domain.ConversationType, targetID uuid.UUID) {
 	done := make(chan struct{})
-	h.unsubscribe <- subscriptionRequest{
+	select {
+	case h.unsubscribe <- subscriptionRequest{
 		client: client,
 		key:    ChannelKey{Type: convType, ID: targetID},
 		done:   done,
+	}:
+		<-done
+	case <-h.stop:
+		// Hub is shutting down.
 	}
-	<-done
 }
 
 // Register adds a client to the Hub, allowing it to receive messages.
-func (h *Hub) Register(client *Client) { h.register <- client }
+// Returns immediately if the Hub is shutting down.
+func (h *Hub) Register(client *Client) {
+	select {
+	case h.register <- client:
+	case <-h.stop:
+		// Hub is shutting down, close the client.
+		client.Close()
+	}
+}
 
 // Unregister removes a client from the Hub, stopping it from receiving messages.
-func (h *Hub) Unregister(client *Client) { h.unregister <- client }
+// Returns immediately if the Hub is shutting down.
+func (h *Hub) Unregister(client *Client) {
+	select {
+	case h.unregister <- client:
+	case <-h.stop:
+		// Hub is shutting down, ensure the client is closed.
+		client.Close()
+	}
+}
 
 // Stop signals the Hub to stop processing new requests and to clean up the resources.
 func (h *Hub) Stop() {

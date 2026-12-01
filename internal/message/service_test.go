@@ -91,7 +91,7 @@ type mockDedupChecker struct {
 	err   error
 }
 
-func (m *mockDedupChecker) IsDuplicate(ctx context.Context, clientMsgID string) (bool, error) {
+func (m *mockDedupChecker) IsDuplicate(ctx context.Context, userID, clientMsgID string) (bool, error) {
 	return m.isDup, m.err
 }
 

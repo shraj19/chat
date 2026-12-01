@@ -1,7 +1,6 @@
 package friend
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -30,14 +29,13 @@ type sendFriendRequestBody struct {
 // Request handles POST /api/friend/request
 func (h *Handler) Request() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
 		var body sendFriendRequestBody
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := httpx.DecodeJSON(r, &body); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -63,8 +61,8 @@ func (h *Handler) Request() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusCreated, map[string]any{
-			"request": req,
+		httpx.WriteJSON(w, http.StatusCreated, CreateFriendRequestResponse{
+			Request: toFriendRequestResponse(req),
 		})
 	}
 }
@@ -72,9 +70,8 @@ func (h *Handler) Request() http.HandlerFunc {
 // Accept handles POST /api/friend/{id}/accept
 func (h *Handler) Accept() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -101,8 +98,8 @@ func (h *Handler) Accept() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"request": req,
+		httpx.WriteJSON(w, http.StatusOK, CreateFriendRequestResponse{
+			Request: toFriendRequestResponse(req),
 		})
 	}
 }
@@ -110,9 +107,8 @@ func (h *Handler) Accept() http.HandlerFunc {
 // Reject handles POST /api/friend/{id}/reject
 func (h *Handler) Reject() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -139,8 +135,8 @@ func (h *Handler) Reject() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"request": req,
+		httpx.WriteJSON(w, http.StatusOK, CreateFriendRequestResponse{
+			Request: toFriendRequestResponse(req),
 		})
 	}
 }
@@ -148,9 +144,8 @@ func (h *Handler) Reject() http.HandlerFunc {
 // Pending handles GET /api/friend/pending
 func (h *Handler) Pending() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -160,8 +155,8 @@ func (h *Handler) Pending() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"requests": requests,
+		httpx.WriteJSON(w, http.StatusOK, ListFriendRequestsResponse{
+			Requests: toFriendRequestResponseList(requests),
 		})
 	}
 }
@@ -169,9 +164,8 @@ func (h *Handler) Pending() http.HandlerFunc {
 // List handles GET /api/friend/list
 func (h *Handler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -181,8 +175,8 @@ func (h *Handler) List() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"friends": friends,
+		httpx.WriteJSON(w, http.StatusOK, ListFriendsResponse{
+			Friends: toUserMinimalResponseList(friends),
 		})
 	}
 }

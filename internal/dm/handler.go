@@ -1,15 +1,12 @@
 package dm
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
-	"chat-v2/internal/domain"
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/message"
 	"chat-v2/internal/pkg/httpx"
@@ -34,14 +31,13 @@ type createDMRequest struct {
 // Create handles POST /api/dm/create
 func (h *Handler) Create() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
 		var req createDMRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := httpx.DecodeJSON(r, &req); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -67,9 +63,9 @@ func (h *Handler) Create() http.HandlerFunc {
 			status = http.StatusCreated
 		}
 
-		httpx.WriteJSON(w, status, map[string]any{
-			"dm":      dm,
-			"created": created,
+		httpx.WriteJSON(w, status, CreateDMResponse{
+			DM:      toDirectConversationResponse(dm),
+			Created: created,
 		})
 	}
 }
@@ -77,9 +73,8 @@ func (h *Handler) Create() http.HandlerFunc {
 // List handles GET /api/dm/list
 func (h *Handler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -89,8 +84,8 @@ func (h *Handler) List() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"dms": dms,
+		httpx.WriteJSON(w, http.StatusOK, ListDMResponse{
+			DMs: toDirectConversationResponseList(dms),
 		})
 	}
 }
@@ -98,9 +93,8 @@ func (h *Handler) List() http.HandlerFunc {
 // Messages handles GET /api/dm/{id}/messages
 func (h *Handler) Messages() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -124,24 +118,13 @@ func (h *Handler) Messages() http.HandlerFunc {
 			return
 		}
 
-		limit := 50
-		if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-			if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 && parsed <= 100 {
-				limit = parsed
-			}
+		pag, err := httpx.ParsePagination(r)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid pagination parameters")
+			return
 		}
 
-		var cursor *domain.MessageCursor
-		if rawCursor := r.URL.Query().Get("cursor"); rawCursor != "" {
-			var err error
-			cursor, err = domain.DecodeMessageCursor(rawCursor)
-			if err != nil {
-				httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
-				return
-			}
-		}
-
-		msgPage, err := h.msgRepo.FindByDMID(r.Context(), dmID, cursor, limit)
+		msgPage, err := h.msgRepo.FindByDMID(r.Context(), dmID, pag.Cursor, pag.Limit)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to fetch messages")
 			return

@@ -1,15 +1,12 @@
 package group
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
-	"chat-v2/internal/domain"
 	"chat-v2/internal/domain/ent"
 	entgroup "chat-v2/internal/domain/ent/group"
 	"chat-v2/internal/message"
@@ -37,14 +34,13 @@ type createGroupRequest struct {
 // Create handles POST /api/group/create
 func (h *Handler) Create() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
 		var req createGroupRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := httpx.DecodeJSON(r, &req); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -71,9 +67,9 @@ func (h *Handler) Create() http.HandlerFunc {
 			status = http.StatusCreated
 		}
 
-		httpx.WriteJSON(w, status, map[string]any{
-			"group":   grp,
-			"created": created,
+		httpx.WriteJSON(w, status, CreateGroupResponse{
+			Group:   toGroupResponse(grp),
+			Created: created,
 		})
 	}
 }
@@ -81,9 +77,8 @@ func (h *Handler) Create() http.HandlerFunc {
 // List handles GET /api/group/list
 func (h *Handler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -93,8 +88,8 @@ func (h *Handler) List() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"groups": groups,
+		httpx.WriteJSON(w, http.StatusOK, ListGroupResponse{
+			Groups: toGroupResponseList(groups),
 		})
 	}
 }
@@ -108,8 +103,8 @@ func (h *Handler) Public() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"groups": groups,
+		httpx.WriteJSON(w, http.StatusOK, ListGroupResponse{
+			Groups: toGroupResponseList(groups),
 		})
 	}
 }
@@ -117,9 +112,8 @@ func (h *Handler) Public() http.HandlerFunc {
 // GetMessages handles GET /api/group/{id}/messages
 func (h *Handler) GetMessages() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -139,24 +133,13 @@ func (h *Handler) GetMessages() http.HandlerFunc {
 			return
 		}
 
-		limit := 50
-		if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-			if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 && parsed <= 100 {
-				limit = parsed
-			}
+		pag, err := httpx.ParsePagination(r)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid pagination parameters")
+			return
 		}
 
-		var cursor *domain.MessageCursor
-		if rawCursor := r.URL.Query().Get("cursor"); rawCursor != "" {
-			var err error
-			cursor, err = domain.DecodeMessageCursor(rawCursor)
-			if err != nil {
-				httpx.WriteError(w, http.StatusBadRequest, "invalid cursor")
-				return
-			}
-		}
-
-		msgPage, err := h.msgRepo.FindByGroupID(r.Context(), groupID, cursor, limit)
+		msgPage, err := h.msgRepo.FindByGroupID(r.Context(), groupID, pag.Cursor, pag.Limit)
 		if err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to fetch messages")
 			return
@@ -180,9 +163,8 @@ func groupTypeFromString(s string) entgroup.Type {
 // Private groups create a pending join request (202 Accepted).
 func (h *Handler) Join() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -217,8 +199,9 @@ func (h *Handler) Join() http.HandlerFunc {
 				return
 			}
 
-			httpx.WriteJSON(w, http.StatusOK, map[string]any{
-				"member": member,
+			memberResp := toGroupMemberResponse(member)
+			httpx.WriteJSON(w, http.StatusOK, JoinResponse{
+				Member: &memberResp,
 			})
 			return
 		}
@@ -236,8 +219,9 @@ func (h *Handler) Join() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
-			"request": req,
+		reqResp := toJoinRequestResponse(req)
+		httpx.WriteJSON(w, http.StatusAccepted, JoinResponse{
+			Request: &reqResp,
 		})
 	}
 }
@@ -245,9 +229,8 @@ func (h *Handler) Join() http.HandlerFunc {
 // PendingRequests handles GET /api/group/{id}/requests — lists pending join requests (admin only)
 func (h *Handler) PendingRequests() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -267,8 +250,8 @@ func (h *Handler) PendingRequests() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"requests": requests,
+		httpx.WriteJSON(w, http.StatusOK, ListPendingRequestsResponse{
+			Requests: toJoinRequestResponseList(requests),
 		})
 	}
 }
@@ -276,9 +259,8 @@ func (h *Handler) PendingRequests() http.HandlerFunc {
 // ApproveRequest handles POST /api/group/{id}/requests/{requestId}/approve — admin approves a member
 func (h *Handler) ApproveRequest() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -309,8 +291,9 @@ func (h *Handler) ApproveRequest() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"member": member,
+		memberResp := toGroupMemberResponse(member)
+		httpx.WriteJSON(w, http.StatusOK, JoinResponse{
+			Member: &memberResp,
 		})
 	}
 }
@@ -318,9 +301,8 @@ func (h *Handler) ApproveRequest() http.HandlerFunc {
 // RejectRequest handles POST /api/group/{id}/requests/{requestId}/reject — admin rejects a join request
 func (h *Handler) RejectRequest() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, ok := auth.GetUserFromContext(r.Context())
-		if !ok || userID == uuid.Nil {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
 			return
 		}
 
@@ -351,8 +333,9 @@ func (h *Handler) RejectRequest() http.HandlerFunc {
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"request": req,
+		reqResp := toJoinRequestResponse(req)
+		httpx.WriteJSON(w, http.StatusOK, JoinResponse{
+			Request: &reqResp,
 		})
 	}
 }

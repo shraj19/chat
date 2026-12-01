@@ -31,9 +31,9 @@ type GroupTargetRepo interface {
 	UpdateLastMessage(ctx context.Context, groupID, senderID uuid.UUID, content string, at time.Time) error
 }
 
-// DedupChecker handles message deduplication via client-provided IDs.
+// DedupChecker handles message deduplication via client-provided IDs, scoped to the user.
 type DedupChecker interface {
-	IsDuplicate(ctx context.Context, clientMsgID string) (bool, error)
+	IsDuplicate(ctx context.Context, userID, clientMsgID string) (bool, error)
 }
 
 // Service handles sending messages to both DM and group conversations,
@@ -79,7 +79,7 @@ func (s *Service) Send(
 
 	// Idempotency check
 	if clientMsgID != "" && s.dedup != nil {
-		isDup, err := s.dedup.IsDuplicate(ctx, clientMsgID)
+		isDup, err := s.dedup.IsDuplicate(ctx, userID.String(), clientMsgID)
 		if err != nil {
 			logger.Warn("Dedup check failed", "error", err)
 		} else if isDup {
