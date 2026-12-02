@@ -68,6 +68,15 @@ var (
 		[]string{"direction"}, // inbound or outbound
 	)
 
+	// WSMessagesDroppedTotal counts messages dropped due to full client send buffers.
+	WSMessagesDroppedTotal = prometheus.NewCounter(
+		prometheus.CounterOpts{
+			Namespace: "relay",
+			Name:      "ws_messages_dropped_total",
+			Help:      "Total websocket messages dropped due to full send buffer",
+		},
+	)
+
 	// WSMessageProcessingDuration measures how long an inbound WebSocket frame
 	// takes to handle (DB insert, publish, etc.), labeled by message type.
 	// Rejected (rate-limited) frames are NOT observed — they do no work.
@@ -203,6 +212,7 @@ func Register(reg prometheus.Registerer) {
 		HTTPRequestsDuration,
 		WSConnectionsActive,
 		WSMessagesTotal,
+		WSMessagesDroppedTotal,
 		WSMessageProcessingDuration,
 		CacheHitsTotal,
 		CacheMissesTotal,

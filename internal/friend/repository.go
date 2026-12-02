@@ -99,7 +99,10 @@ func (r *Repository) CreateRequest(
 
 // AcceptRequest marks a pending friend request as accepted.
 // Only the intended recipient (req.ToUserID == userID) may accept.
-// Returns ErrUnauthorized (HTTP 403) if another user attempts to accept.
+// The transition is atomic: a single conditional UPDATE flips the status only
+// when the request is still pending and addressed to this user, so at most one
+// concurrent accept/reject can succeed. Returns ErrUnauthorized if another
+// user attempts to accept, ErrRequestNotPending if it is no longer pending.
 func (r *Repository) AcceptRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
@@ -112,32 +115,45 @@ func (r *Repository) AcceptRequest(
 		return nil, ErrInvalidUserID
 	}
 
+	// Atomic conditional transition: only one caller can flip pending->accepted.
 	req, err := r.client.FriendRequest.
+		UpdateOneID(requestID).
+		SetStatus(friendrequest.StatusAccepted).
+		Where(
+			friendrequest.StatusEQ(friendrequest.StatusPending),
+			friendrequest.ToUserIDEQ(userID),
+		).
+		Save(ctx)
+	if err == nil {
+		return req, nil
+	}
+
+	// Zero rows matched the conditional update. Diagnose why so the handler can
+	// return the correct status code.
+	existing, qerr := r.client.FriendRequest.
 		Query().
 		Where(friendrequest.IDEQ(requestID)).
 		Only(ctx)
-	if err != nil {
+	if qerr != nil {
+		return nil, qerr
+	}
+
+	switch {
+	case existing.Status != friendrequest.StatusPending:
+		return nil, ErrRequestNotPending
+	case existing.ToUserID != userID:
+		return nil, ErrUnauthorized
+	default:
 		return nil, err
 	}
-
-	if req.Status != friendrequest.StatusPending {
-		return nil, ErrRequestNotPending
-	}
-
-	// Security: only the recipient may accept
-	if req.ToUserID != userID {
-		return nil, ErrUnauthorized
-	}
-
-	return r.client.FriendRequest.
-		UpdateOneID(requestID).
-		SetStatus(friendrequest.StatusAccepted).
-		Save(ctx)
 }
 
 // RejectRequest marks a pending friend request as rejected.
 // Only the intended recipient (req.ToUserID == userID) may reject.
-// Returns ErrUnauthorized (HTTP 403) if another user attempts to reject.
+// The transition is atomic: a single conditional UPDATE flips the status only
+// when the request is still pending and addressed to this user, so at most one
+// concurrent accept/reject can succeed. Returns ErrUnauthorized if another
+// user attempts to reject, ErrRequestNotPending if it is no longer pending.
 func (r *Repository) RejectRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
@@ -150,27 +166,37 @@ func (r *Repository) RejectRequest(
 		return nil, ErrInvalidUserID
 	}
 
+	// Atomic conditional transition: only one caller can flip pending->rejected.
 	req, err := r.client.FriendRequest.
+		UpdateOneID(requestID).
+		SetStatus(friendrequest.StatusRejected).
+		Where(
+			friendrequest.StatusEQ(friendrequest.StatusPending),
+			friendrequest.ToUserIDEQ(userID),
+		).
+		Save(ctx)
+	if err == nil {
+		return req, nil
+	}
+
+	// Zero rows matched the conditional update. Diagnose why so the handler can
+	// return the correct status code.
+	existing, qerr := r.client.FriendRequest.
 		Query().
 		Where(friendrequest.IDEQ(requestID)).
 		Only(ctx)
-	if err != nil {
+	if qerr != nil {
+		return nil, qerr
+	}
+
+	switch {
+	case existing.Status != friendrequest.StatusPending:
+		return nil, ErrRequestNotPending
+	case existing.ToUserID != userID:
+		return nil, ErrUnauthorized
+	default:
 		return nil, err
 	}
-
-	if req.Status != friendrequest.StatusPending {
-		return nil, ErrRequestNotPending
-	}
-
-	// Security: only the recipient may reject
-	if req.ToUserID != userID {
-		return nil, ErrUnauthorized
-	}
-
-	return r.client.FriendRequest.
-		UpdateOneID(requestID).
-		SetStatus(friendrequest.StatusRejected).
-		Save(ctx)
 }
 
 // ListPending returns all incoming pending friend requests for userID, newest first.

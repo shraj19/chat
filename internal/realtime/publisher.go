@@ -42,6 +42,8 @@ func (p *RedisPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) 
 	return p.client.Publish(ctx, channel, payload).Err()
 }
 
+// Subscribe starts a goroutine that listens for Redis pub/sub messages and broadcasts them to the Hub.
+// The returned context can be cancelled to stop the subscriber goroutine cleanly.
 func (p *RedisPublisher) Subscribe(ctx context.Context, hub *Hub) error {
 	if p.client == nil {
 		return nil

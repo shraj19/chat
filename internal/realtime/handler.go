@@ -254,25 +254,72 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 		if msg.Content == "" || h.msgService == nil {
 			return
 		}
-
-		_, err := h.msgService.Send(ctx, client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, client.Username(), msg.ClientMsgID)
-		if err != nil {
-			logger.Error("Failed to send message",
-				"error", err,
-				"session_id", client.SessionID(),
-				"user_id", client.UserID(),
-				"conversation_id", msg.ConversationID,
-				"conversation_type", msg.ConversationType,
-			)
-		}
-
-		if err != nil && !errors.Is(err, message.ErrDuplicateMessage) {
+		if msg.ClientMsgID == "" {
 			errMsg, _ := json.Marshal(map[string]string{
 				"type":      "error",
 				"client_id": msg.ClientMsgID,
-				"error":     "failed to send message",
+				"error":     "client_id is required",
 			})
 			client.SendMessage(errMsg)
+			return
+		}
+
+		event, err := h.msgService.Send(ctx, client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, client.Username(), msg.ClientMsgID)
+		if err != nil {
+			switch {
+			case errors.Is(err, message.ErrHashMismatch):
+				errMsg, _ := json.Marshal(map[string]string{
+					"type":      "error",
+					"client_id": msg.ClientMsgID,
+					"error":     "client_id reused with different payload",
+				})
+				client.SendMessage(errMsg)
+			case errors.Is(err, message.ErrNotParticipant):
+				errMsg, _ := json.Marshal(map[string]string{
+					"type":      "error",
+					"client_id": msg.ClientMsgID,
+					"error":     "not authorized to send to this conversation",
+				})
+				client.SendMessage(errMsg)
+			case errors.Is(err, message.ErrInvalidMessage), errors.Is(err, message.ErrInvalidTarget):
+				errMsg, _ := json.Marshal(map[string]string{
+					"type":      "error",
+					"client_id": msg.ClientMsgID,
+					"error":     err.Error(),
+				})
+				client.SendMessage(errMsg)
+			default:
+				logger.Error("Failed to send message",
+					"error", err,
+					"session_id", client.SessionID(),
+					"user_id", client.UserID(),
+					"conversation_id", msg.ConversationID,
+					"conversation_type", msg.ConversationType,
+				)
+				errMsg, _ := json.Marshal(map[string]string{
+					"type":      "error",
+					"client_id": msg.ClientMsgID,
+					"error":     "failed to send message",
+				})
+				client.SendMessage(errMsg)
+			}
+			return
+		}
+
+		// On successful send or idempotent duplicate, echo the event back to the sender.
+		if event != nil {
+			resp, _ := json.Marshal(map[string]any{
+				"type":                 "message",
+				"id":                   event.ID,
+				"sender_id":            event.SenderID,
+				"sender_username":      event.SenderUsername,
+				"conversation_id":      event.ConversationID,
+				"conversation_type":    event.ConversationType,
+				"content":              event.Content,
+				"created_at":           event.CreatedAt,
+				"client_id":            event.ClientMsgID,
+			})
+			client.SendMessage(resp)
 		}
 
 	case "subscribe":

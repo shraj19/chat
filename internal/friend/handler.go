@@ -8,18 +8,21 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/constants"
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/pkg/httpx"
 	"chat-v2/internal/storage/redis"
 )
 
 type Handler struct {
-	repo *Repository
+	repo    *Repository
+	maxBody int64
 }
 
 func NewHandler(repo *Repository) *Handler {
 	return &Handler{
-		repo: repo,
+		repo:    repo,
+		maxBody: constants.DefaultMaxRequestBody,
 	}
 }
 
@@ -37,8 +40,13 @@ func (h *Handler) Request() http.HandlerFunc {
 		}
 
 		var body SendFriendRequestBody
-		if err := httpx.DecodeJSON(r, &body); err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+		if err := httpx.DecodeJSON(r, &body, h.maxBody); err != nil {
+			switch {
+			case errors.Is(err, httpx.ErrBodyTooLarge):
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			default:
+				httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+			}
 			return
 		}
 

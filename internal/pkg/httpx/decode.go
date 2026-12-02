@@ -1,27 +1,56 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 )
 
-const maxRequestBody = 1 << 20 // 1 MB
+var ErrBodyTooLarge = errors.New("request body too large")
 
 // DecodeJSON reads and decodes a JSON request body into the target value.
+// maxBody is the maximum allowed body size in bytes.
+//
 // It enforces:
-// - Maximum body size of 1 MB
+// - Maximum body size of maxBody. When the client declares a Content-Length,
+//   the body is prechecked before reading; for chunked/unknown-length bodies
+//   the limit is enforced while streaming.
 // - Disallows unknown JSON fields
 // - Rejects trailing JSON values after the first object
 //
-// Returns an error if the body is malformed, oversized, contains unknown fields,
-// or has trailing JSON.
-func DecodeJSON(r *http.Request, v any) error {
-	// Enforce a size limit to prevent memory exhaustion.
-	limitedReader := io.LimitReader(r.Body, int64(maxRequestBody+1))
+// Returns ErrBodyTooLarge when the body exceeds maxBody (mappable to HTTP 413),
+// or a JSON/syntax error for malformed bodies (mappable to HTTP 400).
+func DecodeJSON(r *http.Request, v any, maxBody int64) error {
+	if maxBody < 0 {
+		return errors.New("invalid max body size")
+	}
 
-	decoder := json.NewDecoder(limitedReader)
+	// Precheck: Content-Length is -1 for chunked/unknown-length bodies, so a
+	// simple greater-than comparison safely covers declared, empty, and unknown
+	// lengths without additional branching.
+	if r.ContentLength > maxBody {
+		return ErrBodyTooLarge
+	}
+
+	// Stream-read up to maxBody+1 bytes so an oversized body is detected
+	// without buffering more than necessary. Guard against maxBody+1 overflow
+	// when maxBody is math.MaxInt64.
+	readLimit := maxBody + 1
+	if readLimit < 0 {
+		readLimit = math.MaxInt64
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, readLimit))
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) > maxBody {
+		return ErrBodyTooLarge
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(v); err != nil {
@@ -29,14 +58,11 @@ func DecodeJSON(r *http.Request, v any) error {
 	}
 
 	// Reject multiple JSON values in a single request.
-	// If there's trailing content, the next decode will either succeed (which is an error)
-	// or return EOF (which is OK).
-	var trailingValue any
-	if err := decoder.Decode(&trailingValue); err != io.EOF {
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
 			return errors.New("multiple JSON values in request body")
 		}
-		// Return the actual decode error (might be "request entity too large" or similar)
 		return err
 	}
 

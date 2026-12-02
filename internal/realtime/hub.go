@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/domain"
+	"chat-v2/internal/metrics"
 	"chat-v2/internal/pkg/logger"
 )
 
@@ -123,7 +124,7 @@ func (h *Hub) handleUnregister(client *Client) {
 	}
 
 	delete(h.clients, client)
-	
+
 	// Close the client, which signals shutdown and cleans up resources.
 	// Do not close client.send directly to avoid send-on-closed-channel race.
 	client.Close()
@@ -197,6 +198,7 @@ func (h *Hub) handleBroadcast(req broadcastRequest) {
 		case client.send <- req.message:
 		default:
 			logger.Warn("Client send buffer full", "user_id", client.userID)
+			metrics.WSMessagesDroppedTotal.Inc()
 			h.handleUnregister(client)
 		}
 	}
