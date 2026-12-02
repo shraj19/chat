@@ -24,7 +24,6 @@ import (
 	"chat-v2/internal/middleware"
 	"chat-v2/internal/pkg/logger"
 	"chat-v2/internal/realtime"
-	"chat-v2/internal/storage/mongo"
 	"chat-v2/internal/storage/postgres"
 	"chat-v2/internal/storage/redis"
 	"chat-v2/internal/user"
@@ -65,35 +64,12 @@ func main() {
 		logger.Info("Redis connected", "addr", cfg.RedisAddr, "db", cfg.RedisDB, "tls", cfg.RedisTLS)
 	}
 
-	// connect to MongoDB
-	var mongoClient *mongo.Client
-	mongoClient, err = mongo.NewClient(cfg.MongoURI, cfg.MongoDBName)
-	if err != nil {
-		if cfg.Env == "production" {
-			log.Fatalf("MongoDB required in production: %v", err)
-		}
-		logger.Warn("MongoDB unavailable, new DM/Group APIs won't work", "error", err)
-	} else {
-		defer mongoClient.Close(context.Background())
-		logger.Info("MongoDB connected", "db", cfg.MongoDBName)
-	}
-
 	// Init stores
 	presenceStore := redis.NewPresenceStore(redisClient)
 
 	// Init repositories
 	userRepo := user.NewRepository(db)
-
-	// New MongoDB message repo (for new DM/Group APIs)
-	var mongoMsgRepo *message.MongoRepository
-	if mongoClient != nil {
-		mongoMsgRepo = message.NewMongoRepository(mongoClient)
-		idxCtx, idxCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if err := mongoMsgRepo.EnsureIndexes(idxCtx); err != nil {
-			logger.Warn("Failed to ensure MongoDB message indexes", "error", err)
-		}
-		idxCancel()
-	}
+	msgRepo := message.NewPostgresRepository(db)
 
 	// DM / Group / Friend repositories (ent-based)
 	dmRepo := dm.NewRepository(db)
@@ -119,11 +95,14 @@ func main() {
 	go hub.Run()
 	go hub.StartIdleChecker(5*time.Minute, 1*time.Minute)
 
+	// Context for Redis publisher lifecycle (cancelled on shutdown)
+	pubCtx, pubCancel := context.WithCancel(context.Background())
+
 	// Init publisher
 	var publisher domain.EventPublisher
 	if redisClient != nil {
 		redisPub := realtime.NewRedisPublisher(redisClient)
-		if err := redisPub.Subscribe(context.Background(), hub); err != nil {
+		if err := redisPub.Subscribe(pubCtx, hub); err != nil {
 			logger.Warn("Redis pub/sub failed, using local", "error", err)
 			publisher = realtime.NewLocalPublisher(hub)
 		} else {
@@ -136,27 +115,16 @@ func main() {
 	}
 
 	// Init services
-	var dedup message.DedupChecker
-	if redisClient != nil {
-		dedup = redis.NewDedupChecker(redisClient)
-	}
-	var cachedMsgService *message.CachedService
-	if mongoMsgRepo != nil {
-		msgService := message.NewService(mongoMsgRepo, dmRepo, groupRepo, publisher, dedup)
-		cachedMsgService = message.NewCachedService(msgService, msgCache)
-	}
+	msgService := message.NewService(msgRepo, dmRepo, groupRepo, publisher)
+	cachedMsgService := message.NewCachedService(msgService, msgCache)
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
 	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
-	// DM / Group handlers (need mongoMsgRepo; skip if MongoDB unavailable)
-	var dmHandler *dm.Handler
-	var groupHandler *group.Handler
-	if mongoMsgRepo != nil {
-		dmHandler = dm.NewHandler(dmRepo, mongoMsgRepo)
-		groupHandler = group.NewHandler(groupRepo, mongoMsgRepo)
-	}
+	// DM / Group handlers
+	dmHandler := dm.NewHandler(dmRepo, msgRepo)
+	groupHandler := group.NewHandler(groupRepo, msgRepo)
 
 	// Friend handler (ent-only, no MongoDB dependency)
 	friendHandler := friend.NewHandler(friendRepo)
@@ -199,6 +167,11 @@ func main() {
 		mux.Handle("GET /api/group/{id}/messages", apiRL(authMW(groupHandler.GetMessages())))
 		mux.Handle("POST /api/group/{id}/join", apiRL(authMW(groupHandler.Join())))
 		mux.Handle("POST /api/group/{id}/leave", apiRL(authMW(groupHandler.Leave())))
+		mux.Handle("POST /api/group/{id}/transfer", apiRL(authMW(groupHandler.TransferOwnership())))
+		mux.Handle("POST /api/group/{id}/members/{userId}/promote", apiRL(authMW(groupHandler.PromoteToAdmin())))
+		mux.Handle("POST /api/group/{id}/members/{userId}/demote", apiRL(authMW(groupHandler.DemoteToMember())))
+		mux.Handle("POST /api/group/{id}/members/{userId}/kick", apiRL(authMW(groupHandler.KickMember())))
+		mux.Handle("DELETE /api/group/{id}", apiRL(authMW(groupHandler.DeleteGroup())))
 		mux.Handle("GET /api/group/{id}/members", apiRL(authMW(groupHandler.Members())))
 		mux.Handle("GET /api/group/{id}/requests", apiRL(authMW(groupHandler.PendingRequests())))
 		mux.Handle("POST /api/group/{id}/requests/{requestId}/reject", apiRL(authMW(groupHandler.RejectRequest())))
@@ -254,6 +227,7 @@ func main() {
 	defer cancel()
 
 	server.Shutdown(ctx)
+	pubCancel()           // Stop Redis pub/sub subscriber
 	hub.Stop()
 	<-hub.Done()
 

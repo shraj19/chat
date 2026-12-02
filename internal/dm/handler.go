@@ -7,20 +7,23 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/constants"
+	"chat-v2/internal/domain"
 	"chat-v2/internal/domain/ent"
-	"chat-v2/internal/message"
 	"chat-v2/internal/pkg/httpx"
 )
 
 type Handler struct {
 	repo    *Repository
-	msgRepo *message.MongoRepository
+	msgRepo domain.MessageRepository
+	maxBody int64
 }
 
-func NewHandler(repo *Repository, msgRepo *message.MongoRepository) *Handler {
+func NewHandler(repo *Repository, msgRepo domain.MessageRepository) *Handler {
 	return &Handler{
 		repo:    repo,
 		msgRepo: msgRepo,
+		maxBody: constants.DefaultMaxRequestBody,
 	}
 }
 
@@ -33,8 +36,13 @@ func (h *Handler) Create() http.HandlerFunc {
 		}
 
 		var req CreateDMRequest
-		if err := httpx.DecodeJSON(r, &req); err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+		if err := httpx.DecodeJSON(r, &req, h.maxBody); err != nil {
+			switch {
+			case errors.Is(err, httpx.ErrBodyTooLarge):
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			default:
+				httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+			}
 			return
 		}
 

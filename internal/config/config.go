@@ -18,8 +18,6 @@ type Config struct {
 	Env              string   `env:"ENV" envDefault:"development"`
 	Port             string   `env:"PORT" envDefault:"8080"`
 	DBSource         string   `env:"DB_SOURCE,required"`
-	MongoURI         string   `env:"MONGO_URI" envDefault:"mongodb://localhost:27017"`
-	MongoDBName      string   `env:"MONGO_DB_NAME" envDefault:"relay"`
 	JWTSecret        string   `env:"JWT_SECRET,required" validate:"min=32,max=256,excludesall= \t\n\r"`
 	RedisAddr        string   `env:"REDIS_ADDR"`
 	RedisUsername    string   `env:"REDIS_USERNAME" envDefault:"default"`

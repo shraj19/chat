@@ -16,10 +16,7 @@ import (
 )
 
 var testDSN string
-var testMongoURI string
-var testMongoDB string
 var dbAvailable bool
-var mongoAvailable bool
 
 // Capitalized TestMain so Go executes it before running tests
 func TestMain(m *testing.M) {
@@ -35,16 +32,6 @@ func TestMain(m *testing.M) {
 	testDSN = pg.DSN
 	defer pg.Close(ctx)
 
-	mongo, err := testutil.StartMongo(ctx)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: mongodb unavailable, Mongo tests will be skipped: %v\n", err)
-	} else {
-		mongoAvailable = true
-		testMongoURI = mongo.URI
-		testMongoDB = mongo.DBName
-		defer mongo.Close(ctx)
-	}
-
 	code := m.Run()
 	os.Exit(code)
 }
@@ -54,25 +41,10 @@ func GetTestDSN() string {
 	return testDSN
 }
 
-func GetTestMongoURI() string {
-	return testMongoURI
-}
-
-func GetTestMongoDB() string {
-	return testMongoDB
-}
-
 func requireDB(t *testing.T) {
 	t.Helper()
 	if !dbAvailable {
 		t.Skip("skipping test: postgres unavailable")
-	}
-}
-
-func requireMongo(t *testing.T) {
-	t.Helper()
-	if !mongoAvailable {
-		t.Skip("skipping test: mongodb unavailable")
 	}
 }
 

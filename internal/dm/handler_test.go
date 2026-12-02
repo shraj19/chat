@@ -21,13 +21,10 @@ import (
 func newTestHandler(t *testing.T) (*Handler, *ent.Client) {
 	t.Helper()
 	requireDB(t)
-	requireMongo(t)
 
 	entClient := testutil.NewEntClient(t, GetTestDSN())
 	repo := NewRepository(entClient)
-
-	mongoClient := testutil.NewMongoClient(t, GetTestMongoURI(), GetTestMongoDB())
-	msgRepo := message.NewMongoRepository(mongoClient)
+	msgRepo := message.NewPostgresRepository(entClient)
 
 	return NewHandler(repo, msgRepo), entClient
 }

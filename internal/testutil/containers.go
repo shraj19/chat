@@ -16,10 +16,8 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"chat-v2/internal/domain/ent"
-	"chat-v2/internal/storage/mongo"
 )
 
 // PostgresContainer holds a running PostgreSQL testcontainer (or external DSN) and its DSN.
@@ -46,21 +44,6 @@ type RedisContainer struct {
 func (r *RedisContainer) Close(ctx context.Context) error {
 	if r != nil && r.Container != nil {
 		return r.Container.Terminate(ctx)
-	}
-	return nil
-}
-
-// MongoContainer holds a running MongoDB testcontainer (or external URI) and its connection info.
-type MongoContainer struct {
-	Container testcontainers.Container
-	URI       string
-	DBName    string
-}
-
-// Close terminates the underlying container if one was started.
-func (m *MongoContainer) Close(ctx context.Context) error {
-	if m != nil && m.Container != nil {
-		return m.Container.Terminate(ctx)
 	}
 	return nil
 }
@@ -141,50 +124,6 @@ func StartRedis(ctx context.Context) (*RedisContainer, error) {
 	}, nil
 }
 
-// StartMongo spins up a MongoDB container for testing, or uses TEST_MONGO_URI if set.
-// Call Close() in TestMain cleanup.
-func StartMongo(ctx context.Context) (*MongoContainer, error) {
-	dbName := os.Getenv("TEST_MONGO_DB")
-	if dbName == "" {
-		dbName = "relay_test"
-	}
-
-	if uri := os.Getenv("TEST_MONGO_URI"); uri != "" {
-		client, err := mongo.NewClient(uri, dbName)
-		if err != nil {
-			return nil, fmt.Errorf("TEST_MONGO_URI unreachable: %w", err)
-		}
-		_ = client.Close(ctx)
-		return &MongoContainer{URI: uri, DBName: dbName}, nil
-	}
-
-	req := testcontainers.ContainerRequest{
-		Image:        "mongo:7",
-		ExposedPorts: []string{"27017/tcp"},
-		WaitingFor: wait.ForLog("Waiting for connections").
-			WithStartupTimeout(45 * time.Second),
-	}
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to start mongo container: %w", err)
-	}
-
-	endpoint, err := container.Endpoint(ctx, "")
-	if err != nil {
-		_ = container.Terminate(ctx)
-		return nil, fmt.Errorf("failed to get mongo endpoint: %w", err)
-	}
-
-	return &MongoContainer{
-		Container: container,
-		URI:       "mongodb://" + endpoint,
-		DBName:    dbName,
-	}, nil
-}
-
 // NewEntClient creates a new Ent client connected to the test PostgreSQL instance.
 // It runs auto-migration to create all tables.
 func NewEntClient(t *testing.T, dsn string) *ent.Client {
@@ -229,33 +168,6 @@ func NewRedisClient(t *testing.T, addr string) *redis.Client {
 	})
 
 	return client
-}
-
-// NewMongoClient creates a Mongo client connected to the test MongoDB instance
-// and cleans the test database on test completion.
-func NewMongoClient(t *testing.T, uri, dbName string) *mongo.Client {
-	t.Helper()
-
-	client, err := mongo.NewClient(uri, dbName)
-	if err != nil {
-		t.Fatalf("failed to connect to test mongo: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_ = CleanupMongoData(context.Background(), client)
-		_ = client.Close(context.Background())
-	})
-
-	return client
-}
-
-// CleanupMongoData removes all documents from test collections without dropping indexes.
-func CleanupMongoData(ctx context.Context, client *mongo.Client) error {
-	if client == nil {
-		return nil
-	}
-	_, err := client.Database().Collection("messages").DeleteMany(ctx, bson.D{})
-	return err
 }
 
 // CleanupEntData truncates all tables for a clean test slate.
