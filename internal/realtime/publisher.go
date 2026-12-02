@@ -17,9 +17,9 @@ func NewLocalPublisher(hub *Hub) *LocalPublisher {
 	return &LocalPublisher{hub: hub}
 }
 
-func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
+func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) (bool, error) {
 	p.hub.Broadcast(msg)
-	return nil
+	return true, nil // Delivered locally via hub.Broadcast
 }
 
 type RedisPublisher struct {
@@ -30,16 +30,16 @@ func NewRedisPublisher(client *goredis.Client) *RedisPublisher {
 	return &RedisPublisher{client: client}
 }
 
-func (p *RedisPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
+func (p *RedisPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) (bool, error) {
 	if p.client == nil || msg == nil {
-		return nil
+		return false, nil
 	}
 	payload, err := json.Marshal(msg)
 	if err != nil {
-		return err
+		return false, err
 	}
 	channel := "relay:" + string(msg.ConversationType) + ":" + msg.ConversationID.String()
-	return p.client.Publish(ctx, channel, payload).Err()
+	return false, p.client.Publish(ctx, channel, payload).Err() // Not delivered locally; Redis round-trip will deliver
 }
 
 // Subscribe starts a goroutine that listens for Redis pub/sub messages and broadcasts them to the Hub.

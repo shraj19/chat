@@ -227,5 +227,5 @@ type MessageEvent struct {
 
 // EventPublisher publishes events for real-time delivery.
 type EventPublisher interface {
-	Publish(ctx context.Context, msg *MessageEvent) error
+	Publish(ctx context.Context, msg *MessageEvent) (deliveredLocally bool, err error)
 }

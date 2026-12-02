@@ -36,6 +36,9 @@ type Hub struct {
 
 	idleTimeout      time.Duration
 	checkIdleClients chan struct{}
+
+	// Test hook: called before broadcasting to allow interception
+	broadcastHook func(*domain.MessageEvent)
 }
 
 type subscriptionRequest struct {
@@ -209,6 +212,11 @@ func (h *Hub) handleBroadcast(req broadcastRequest) {
 func (h *Hub) Broadcast(msg *domain.MessageEvent) {
 	if h == nil || msg == nil {
 		return
+	}
+
+	// Test hook for intercepting broadcasts
+	if h.broadcastHook != nil {
+		h.broadcastHook(msg)
 	}
 
 	payload, err := json.Marshal(msg)

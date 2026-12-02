@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -272,4 +273,259 @@ func TestAccept_Success(t *testing.T) {
 
 func TestReject_Success(t *testing.T) {
 	t.Skip("skipped: requires testcontainers for Postgres (Windows Docker limitation)")
+}
+
+// --- Exhaustive AuthN/AuthZ tests for Accept/Reject ---
+
+func newTestFriendRequest(t *testing.T, h *Handler, client *ent.Client, from, to *ent.User) *ent.FriendRequest {
+	t.Helper()
+	req, err := h.repo.CreateRequest(context.Background(), from.ID, to.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest() error: %v", err)
+	}
+	return req
+}
+
+func TestAccept_AuthZ_Matrix(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+	thirdParty := createTestUser(t, client, "third")
+
+	req := newTestFriendRequest(t, h, client, fromUser, toUser)
+
+	type tc struct {
+		name     string
+		actorID  uuid.UUID
+		wantCode int
+	}
+	cases := []tc{
+		{"recipient (to_user) accepts", toUser.ID, http.StatusOK},
+		{"sender (from_user) accepts -> 403", fromUser.ID, http.StatusForbidden},
+		{"third party accepts -> 403", thirdParty.ID, http.StatusForbidden},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/accept", req.ID), nil)
+			r.SetPathValue("id", req.ID.String())
+			r = withUserContext(t, r, tt.actorID)
+
+			rec := httptest.NewRecorder()
+			h.Accept().ServeHTTP(rec, r)
+
+			if rec.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestReject_AuthZ_Matrix(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+	thirdParty := createTestUser(t, client, "third")
+
+	req := newTestFriendRequest(t, h, client, fromUser, toUser)
+
+	type tc struct {
+		name     string
+		actorID  uuid.UUID
+		wantCode int
+	}
+	cases := []tc{
+		{"recipient (to_user) rejects", toUser.ID, http.StatusOK},
+		{"sender (from_user) rejects -> 403", fromUser.ID, http.StatusForbidden},
+		{"third party rejects -> 403", thirdParty.ID, http.StatusForbidden},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/reject", req.ID), nil)
+			r.SetPathValue("id", req.ID.String())
+			r = withUserContext(t, r, tt.actorID)
+
+			rec := httptest.NewRecorder()
+			h.Reject().ServeHTTP(rec, r)
+
+			if rec.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestAccept_NotPending_Returns409(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+
+	// Create and accept once -> status becomes "accepted"
+	req, err := h.repo.CreateRequest(context.Background(), fromUser.ID, toUser.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest() error: %v", err)
+	}
+	if _, err := h.repo.AcceptRequest(context.Background(), req.ID, toUser.ID); err != nil {
+		t.Fatalf("first AcceptRequest() error: %v", err)
+	}
+
+	// Second accept -> 409 (not pending)
+	r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/accept", req.ID), nil)
+	r.SetPathValue("id", req.ID.String())
+	r = withUserContext(t, r, toUser.ID)
+
+	rec := httptest.NewRecorder()
+	h.Accept().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+}
+
+func TestReject_NotPending_Returns409(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+
+	req, err := h.repo.CreateRequest(context.Background(), fromUser.ID, toUser.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest() error: %v", err)
+	}
+	if _, err := h.repo.RejectRequest(context.Background(), req.ID, toUser.ID); err != nil {
+		t.Fatalf("first RejectRequest() error: %v", err)
+	}
+
+	r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/reject", req.ID), nil)
+	r.SetPathValue("id", req.ID.String())
+	r = withUserContext(t, r, toUser.ID)
+
+	rec := httptest.NewRecorder()
+	h.Reject().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+}
+
+func TestAccept_NotFound_Returns404(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
+
+	r := newRequest(t, http.MethodPost, "/api/friend/00000000-0000-0000-0000-000000000001/accept", nil)
+	r.SetPathValue("id", "00000000-0000-0000-0000-000000000001")
+	r = withUserContext(t, r, user.ID)
+
+	rec := httptest.NewRecorder()
+	h.Accept().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d; body: %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+}
+
+func TestAccept_MissingAuth_Returns401(t *testing.T) {
+	h, _ := newTestFriendHandler(t)
+
+	r := newRequest(t, http.MethodPost, "/api/friend/00000000-0000-0000-0000-000000000001/accept", nil)
+	r.SetPathValue("id", "00000000-0000-0000-0000-000000000001")
+
+	rec := httptest.NewRecorder()
+	h.Accept().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestReject_MissingAuth_Returns401(t *testing.T) {
+	h, _ := newTestFriendHandler(t)
+
+	r := newRequest(t, http.MethodPost, "/api/friend/00000000-0000-0000-0000-000000000001/reject", nil)
+	r.SetPathValue("id", "00000000-0000-0000-0000-000000000001")
+
+	rec := httptest.NewRecorder()
+	h.Reject().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestAccept_InvalidRequestID_Returns400(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
+
+	r := newRequest(t, http.MethodPost, "/api/friend/not-a-uuid/accept", nil)
+	r.SetPathValue("id", "not-a-uuid")
+	r = withUserContext(t, r, user.ID)
+
+	rec := httptest.NewRecorder()
+	h.Accept().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestReject_InvalidRequestID_Returns400(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+	user := createTestUser(t, client, "user")
+
+	r := newRequest(t, http.MethodPost, "/api/friend/not-a-uuid/reject", nil)
+	r.SetPathValue("id", "not-a-uuid")
+	r = withUserContext(t, r, user.ID)
+
+	rec := httptest.NewRecorder()
+	h.Reject().ServeHTTP(rec, r)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestConcurrentAccept_OnlyOneSucceeds(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+
+	req, err := h.repo.CreateRequest(context.Background(), fromUser.ID, toUser.ID, "direct")
+	if err != nil {
+		t.Fatalf("CreateRequest() error: %v", err)
+	}
+
+	const n = 10
+	results := make(chan int, n)
+	var wg sync.WaitGroup
+
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/accept", req.ID), nil)
+			r.SetPathValue("id", req.ID.String())
+			r = withUserContext(t, r, toUser.ID)
+
+			rec := httptest.NewRecorder()
+			h.Accept().ServeHTTP(rec, r)
+			results <- rec.Code
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	successCount := 0
+	for code := range results {
+		if code == http.StatusOK {
+			successCount++
+		}
+	}
+	if successCount != 1 {
+		t.Errorf("expected exactly 1 successful accept from %d concurrent requests, got %d", n, successCount)
+	}
 }

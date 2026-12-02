@@ -213,3 +213,125 @@ func TestMessages_InvalidDMID(t *testing.T) {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 }
+
+// --- Exhaustive AuthZ tests for DM access ---
+
+func TestMessages_NonParticipant_Returns403(t *testing.T) {
+	h, client := newTestHandler(t)
+	ctx := context.Background()
+
+	user1 := createTestUser(t, client, "user1")
+	user2 := createTestUser(t, client, "user2")
+	nonParticipant := createTestUser(t, client, "nonparticipant")
+
+	// Create a DM between user1 and user2
+	dm, created, err := h.repo.GetOrCreateDM(ctx, user1.ID, user2.ID)
+	if err != nil {
+		t.Fatalf("GetOrCreateDM() error: %v", err)
+	}
+	if !created {
+		t.Fatal("expected DM to be created")
+	}
+
+	// Non-participant (user3) tries to read messages -> 403
+	req := newRequest(t, http.MethodGet, fmt.Sprintf("/api/dm/%s/messages", dm.ID), nil)
+	req.SetPathValue("id", dm.ID.String())
+	req = withUserContext(t, req, nonParticipant.ID)
+	rec := httptest.NewRecorder()
+	h.Messages().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("non-participant Messages status = %d, want 403", rec.Code)
+	}
+
+	// Participant user1 -> 200
+	req1 := newRequest(t, http.MethodGet, fmt.Sprintf("/api/dm/%s/messages", dm.ID), nil)
+	req1.SetPathValue("id", dm.ID.String())
+	req1 = withUserContext(t, req1, user1.ID)
+	rec1 := httptest.NewRecorder()
+	h.Messages().ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Errorf("participant Messages status = %d, want 200", rec1.Code)
+	}
+
+	// Participant user2 -> 200
+	req2 := newRequest(t, http.MethodGet, fmt.Sprintf("/api/dm/%s/messages", dm.ID), nil)
+	req2.SetPathValue("id", dm.ID.String())
+	req2 = withUserContext(t, req2, user2.ID)
+	rec2 := httptest.NewRecorder()
+	h.Messages().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Errorf("participant Messages status = %d, want 200", rec2.Code)
+	}
+}
+
+func TestCreateDM_AuthZ_Matrix(t *testing.T) {
+	h, client := newTestHandler(t)
+
+	user1 := createTestUser(t, client, "user1")
+	user2 := createTestUser(t, client, "user2")
+
+	type tc struct {
+		name     string
+		actorID  uuid.UUID
+		targetID uuid.UUID
+		wantCode int
+	}
+	cases := []tc{
+		{"user1 creates DM with user2 -> 200/201", user1.ID, user2.ID, http.StatusOK},
+		{"user2 creates DM with user1 -> 200/201", user2.ID, user1.ID, http.StatusOK},
+		{"user1 creates DM with self -> 400", user1.ID, user1.ID, http.StatusBadRequest},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newRequest(t, http.MethodPost, "/api/dm/create", CreateDMRequest{
+				TargetUserID: tt.targetID.String(),
+			})
+			req = withUserContext(t, req, tt.actorID)
+
+			rec := httptest.NewRecorder()
+			h.Create().ServeHTTP(rec, req)
+
+			if tt.wantCode == http.StatusOK || tt.wantCode == http.StatusCreated {
+				if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+					t.Errorf("status = %d, want 200 or 201; body: %s", rec.Code, rec.Body.String())
+				}
+			} else {
+				if rec.Code != tt.wantCode {
+					t.Errorf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestListDM_AuthZ(t *testing.T) {
+	h, client := newTestHandler(t)
+	ctx := context.Background()
+
+	user1 := createTestUser(t, client, "user1")
+	user2 := createTestUser(t, client, "user2")
+
+	// Create a DM so user1 has at least one conversation
+	if _, _, err := h.repo.GetOrCreateDM(ctx, user1.ID, user2.ID); err != nil {
+		t.Fatalf("GetOrCreateDM() error: %v", err)
+	}
+
+	// user1 lists their DMs -> 200
+	req1 := newRequest(t, http.MethodGet, "/api/dm/list", nil)
+	req1 = withUserContext(t, req1, user1.ID)
+	rec1 := httptest.NewRecorder()
+	h.List().ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Errorf("user1 List DMs status = %d, want 200", rec1.Code)
+	}
+
+	// user2 lists their DMs -> 200 (sees the same DM)
+	req2 := newRequest(t, http.MethodGet, "/api/dm/list", nil)
+	req2 = withUserContext(t, req2, user2.ID)
+	rec2 := httptest.NewRecorder()
+	h.List().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Errorf("user2 List DMs status = %d, want 200", rec2.Code)
+	}
+}

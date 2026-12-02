@@ -120,7 +120,7 @@ func main() {
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
-	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
+	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, publisher, cfg.WSAllowedOrigins)
 
 	// DM / Group handlers
 	dmHandler := dm.NewHandler(dmRepo, msgRepo)

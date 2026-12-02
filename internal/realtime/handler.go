@@ -42,6 +42,7 @@ type Handler struct {
 	groupRepo  *group.Repository
 	msgService *message.CachedService
 	presence   *redis.PresenceStore
+	publisher  domain.EventPublisher
 	upgrader   websocket.Upgrader
 }
 
@@ -53,6 +54,7 @@ func NewHandler(
 	groupRepo *group.Repository,
 	msgService *message.CachedService,
 	presence *redis.PresenceStore,
+	publisher domain.EventPublisher,
 	allowedOrigins []string,
 ) *Handler {
 	return &Handler{
@@ -62,6 +64,7 @@ func NewHandler(
 		groupRepo:  groupRepo,
 		msgService: msgService,
 		presence:   presence,
+		publisher:  publisher,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				origin := r.Header.Get("Origin")
@@ -307,19 +310,24 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 		}
 
 		// On successful send or idempotent duplicate, echo the event back to the sender.
+		// Only echo if the publisher did NOT already deliver locally (e.g., RedisPublisher
+		// delivers via Redis round-trip; LocalPublisher delivers directly via hub.Broadcast).
 		if event != nil {
-			resp, _ := json.Marshal(map[string]any{
-				"type":                 "message",
-				"id":                   event.ID,
-				"sender_id":            event.SenderID,
-				"sender_username":      event.SenderUsername,
-				"conversation_id":      event.ConversationID,
-				"conversation_type":    event.ConversationType,
-				"content":              event.Content,
-				"created_at":           event.CreatedAt,
-				"client_id":            event.ClientMsgID,
-			})
-			client.SendMessage(resp)
+			deliveredLocally, _ := h.publisher.Publish(ctx, event)
+			if !deliveredLocally {
+				resp, _ := json.Marshal(map[string]any{
+					"type":                 "message",
+					"id":                   event.ID,
+					"sender_id":            event.SenderID,
+					"sender_username":      event.SenderUsername,
+					"conversation_id":      event.ConversationID,
+					"conversation_type":    event.ConversationType,
+					"content":              event.Content,
+					"created_at":           event.CreatedAt,
+					"client_id":            event.ClientMsgID,
+				})
+				client.SendMessage(resp)
+			}
 		}
 
 	case "subscribe":

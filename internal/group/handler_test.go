@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -107,8 +108,8 @@ func TestCreate_InvalidName(t *testing.T) {
 	creator := createTestUser(t, client, "creator")
 
 	tests := []struct {
-		name string
-		gname string
+		name       string
+		gname      string
 		wantStatus int
 	}{
 		{"empty name", "", http.StatusBadRequest},
@@ -450,5 +451,231 @@ func TestDeleteGroup_Handler(t *testing.T) {
 	h.DeleteGroup().ServeHTTP(recOK, reqOK)
 	if recOK.Code != http.StatusOK {
 		t.Errorf("owner delete status = %d, want 200; body: %s", recOK.Code, recOK.Body.String())
+	}
+}
+
+// --- Exhaustive AuthZ tests for group read endpoints ---
+
+func TestGetMessages_NonMember_Returns403(t *testing.T) {
+	h, client := newTestGroupHandler(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	member := createTestUser(t, client, "member")
+	nonMember := createTestUser(t, client, "nonmember")
+
+	grp, _, _ := h.repo.GetOrCreateGroup(ctx, "Msg Access Group", "", owner.ID, entgroup.TypePrivate)
+	_, _ = h.repo.AddMember(ctx, grp.ID, member.ID, "member")
+
+	// Non-member -> 403
+	req := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/messages", grp.ID), nil)
+	req.SetPathValue("id", grp.ID.String())
+	req = withUserContext(t, req, nonMember.ID)
+	rec := httptest.NewRecorder()
+	h.GetMessages().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("non-member GetMessages status = %d, want 403", rec.Code)
+	}
+
+	// Member -> 200
+	reqM := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/messages", grp.ID), nil)
+	reqM.SetPathValue("id", grp.ID.String())
+	reqM = withUserContext(t, reqM, member.ID)
+	recM := httptest.NewRecorder()
+	h.GetMessages().ServeHTTP(recM, reqM)
+	if recM.Code != http.StatusOK {
+		t.Errorf("member GetMessages status = %d, want 200", recM.Code)
+	}
+
+	// Owner -> 200
+	reqO := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/messages", grp.ID), nil)
+	reqO.SetPathValue("id", grp.ID.String())
+	reqO = withUserContext(t, reqO, owner.ID)
+	recO := httptest.NewRecorder()
+	h.GetMessages().ServeHTTP(recO, reqO)
+	if recO.Code != http.StatusOK {
+		t.Errorf("owner GetMessages status = %d, want 200", recO.Code)
+	}
+}
+
+func TestMembers_NonMember_Returns403(t *testing.T) {
+	h, client := newTestGroupHandler(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	member := createTestUser(t, client, "member")
+	nonMember := createTestUser(t, client, "nonmember")
+
+	grp, _, _ := h.repo.GetOrCreateGroup(ctx, "Members Access Group", "", owner.ID, entgroup.TypePrivate)
+	_, _ = h.repo.AddMember(ctx, grp.ID, member.ID, "member")
+
+	// Non-member -> 403
+	req := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/members", grp.ID), nil)
+	req.SetPathValue("id", grp.ID.String())
+	req = withUserContext(t, req, nonMember.ID)
+	rec := httptest.NewRecorder()
+	h.Members().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("non-member Members status = %d, want 403", rec.Code)
+	}
+
+	// Member -> 200
+	reqM := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/members", grp.ID), nil)
+	reqM.SetPathValue("id", grp.ID.String())
+	reqM = withUserContext(t, reqM, member.ID)
+	recM := httptest.NewRecorder()
+	h.Members().ServeHTTP(recM, reqM)
+	if recM.Code != http.StatusOK {
+		t.Errorf("member Members status = %d, want 200", recM.Code)
+	}
+}
+
+// --- Exhaustive AuthZ tests for group join request admin endpoints ---
+
+func TestPendingRequests_NonAdmin_Returns403(t *testing.T) {
+	h, client := newTestGroupHandler(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	admin := createTestUser(t, client, "admin")
+	member := createTestUser(t, client, "member")
+	nonMember := createTestUser(t, client, "nonmember")
+
+	grp, _, _ := h.repo.GetOrCreateGroup(ctx, "JoinReq Group", "", owner.ID, entgroup.TypePrivate)
+	_, _ = h.repo.AddMember(ctx, grp.ID, admin.ID, "admin")
+	_, _ = h.repo.AddMember(ctx, grp.ID, member.ID, "member")
+
+	// Non-member -> 403
+	reqNM := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/requests", grp.ID), nil)
+	reqNM.SetPathValue("id", grp.ID.String())
+	reqNM = withUserContext(t, reqNM, nonMember.ID)
+	recNM := httptest.NewRecorder()
+	h.PendingRequests().ServeHTTP(recNM, reqNM)
+	if recNM.Code != http.StatusForbidden {
+		t.Errorf("non-member PendingRequests status = %d, want 403", recNM.Code)
+	}
+
+	// Member (not admin) -> 403
+	reqM := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/requests", grp.ID), nil)
+	reqM.SetPathValue("id", grp.ID.String())
+	reqM = withUserContext(t, reqM, member.ID)
+	recM := httptest.NewRecorder()
+	h.PendingRequests().ServeHTTP(recM, reqM)
+	if recM.Code != http.StatusForbidden {
+		t.Errorf("member PendingRequests status = %d, want 403", recM.Code)
+	}
+
+	// Admin -> 200
+	reqA := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/requests", grp.ID), nil)
+	reqA.SetPathValue("id", grp.ID.String())
+	reqA = withUserContext(t, reqA, admin.ID)
+	recA := httptest.NewRecorder()
+	h.PendingRequests().ServeHTTP(recA, reqA)
+	if recA.Code != http.StatusOK {
+		t.Errorf("admin PendingRequests status = %d, want 200", recA.Code)
+	}
+
+	// Owner -> 200
+	reqO := newRequest(t, http.MethodGet, fmt.Sprintf("/api/group/%s/requests", grp.ID), nil)
+	reqO.SetPathValue("id", grp.ID.String())
+	reqO = withUserContext(t, reqO, owner.ID)
+	recO := httptest.NewRecorder()
+	h.PendingRequests().ServeHTTP(recO, reqO)
+	if recO.Code != http.StatusOK {
+		t.Errorf("owner PendingRequests status = %d, want 200", recO.Code)
+	}
+}
+
+func TestApproveRejectRequest_NonAdmin_Returns403(t *testing.T) {
+	h, client := newTestGroupHandler(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	admin := createTestUser(t, client, "admin")
+	member := createTestUser(t, client, "member")
+	requester := createTestUser(t, client, "requester")
+
+	grp, _, _ := h.repo.GetOrCreateGroup(ctx, "ApproveReject Group", "", owner.ID, entgroup.TypePrivate)
+	_, _ = h.repo.AddMember(ctx, grp.ID, admin.ID, "admin")
+	_, _ = h.repo.AddMember(ctx, grp.ID, member.ID, "member")
+
+	// Create a pending join request
+	joinReq, err := h.repo.RequestJoin(ctx, grp.ID, requester.ID)
+	if err != nil {
+		t.Fatalf("RequestJoin() error: %v", err)
+	}
+
+	type tc struct {
+		name     string
+		actorID  uuid.UUID
+		endpoint string // "approve" or "reject"
+		wantCode int
+	}
+	cases := []tc{
+		{"non-member approve -> 403", requester.ID, "approve", http.StatusForbidden},
+		{"member approve -> 403", member.ID, "approve", http.StatusForbidden},
+		{"admin approve -> 200", admin.ID, "approve", http.StatusOK},
+		{"owner approve -> 200", owner.ID, "approve", http.StatusOK},
+		{"non-member reject -> 403", requester.ID, "reject", http.StatusForbidden},
+		{"member reject -> 403", member.ID, "reject", http.StatusForbidden},
+		{"admin reject -> 200", admin.ID, "reject", http.StatusOK},
+		{"owner reject -> 200", owner.ID, "reject", http.StatusOK},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			// Re-create the join request for each subtest (previous may have changed status)
+			_, err := h.repo.RequestJoin(ctx, grp.ID, requester.ID)
+			if err != nil && !errors.Is(err, ErrJoinRequestExists) {
+				t.Fatalf("RequestJoin() error: %v", err)
+			}
+
+			path := fmt.Sprintf("/api/group/%s/requests/%s/%s", grp.ID, joinReq.ID, tt.endpoint)
+			req := newRequest(t, http.MethodPost, path, nil)
+			req.SetPathValue("id", grp.ID.String())
+			req.SetPathValue("requestId", joinReq.ID.String())
+			req = withUserContext(t, req, tt.actorID)
+
+			rec := httptest.NewRecorder()
+			if tt.endpoint == "approve" {
+				h.ApproveRequest().ServeHTTP(rec, req)
+			} else {
+				h.RejectRequest().ServeHTTP(rec, req)
+			}
+
+			if rec.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestJoin_DifferentGroupTypes(t *testing.T) {
+	h, client := newTestGroupHandler(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	user := createTestUser(t, client, "user")
+
+	// Public group -> direct membership (200)
+	pubGrp, _, _ := h.repo.GetOrCreateGroup(ctx, "Public Join Group", "", owner.ID, entgroup.TypePublic)
+	reqPub := newRequest(t, http.MethodPost, fmt.Sprintf("/api/group/%s/join", pubGrp.ID), nil)
+	reqPub.SetPathValue("id", pubGrp.ID.String())
+	reqPub = withUserContext(t, reqPub, user.ID)
+	recPub := httptest.NewRecorder()
+	h.Join().ServeHTTP(recPub, reqPub)
+	if recPub.Code != http.StatusOK {
+		t.Errorf("public group join status = %d, want 200", recPub.Code)
+	}
+
+	// Private group -> pending request (202)
+	privGrp, _, _ := h.repo.GetOrCreateGroup(ctx, "Private Join Group", "", owner.ID, entgroup.TypePrivate)
+	reqPriv := newRequest(t, http.MethodPost, fmt.Sprintf("/api/group/%s/join", privGrp.ID), nil)
+	reqPriv.SetPathValue("id", privGrp.ID.String())
+	reqPriv = withUserContext(t, reqPriv, user.ID)
+	recPriv := httptest.NewRecorder()
+	h.Join().ServeHTTP(recPriv, reqPriv)
+	if recPriv.Code != http.StatusAccepted {
+		t.Errorf("private group join status = %d, want 202", recPriv.Code)
 	}
 }

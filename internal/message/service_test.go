@@ -120,12 +120,12 @@ type mockPublisher struct {
 	err       error
 }
 
-func (m *mockPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
+func (m *mockPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) (bool, error) {
 	if m.err != nil {
-		return m.err
+		return false, m.err
 	}
 	m.published = append(m.published, msg)
-	return nil
+	return false, nil // Not delivered locally
 }
 
 func TestService_Send_InvalidInputs(t *testing.T) {
