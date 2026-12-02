@@ -17,14 +17,27 @@ type CreateGroupRequest struct {
 	Type        string `json:"type"` // "public" or "private"
 }
 
+type TransferOwnershipRequest struct {
+	NewOwnerID uuid.UUID `json:"new_owner_id" validate:"required"`
+}
+
+type KickMemberRequest struct {
+	// empty body, userId in path
+}
+
 // Response DTOs
 
+type DeleteGroupResponse struct {
+	Success bool `json:"success"`
+}
+
 type GroupResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Type      string    `json:"type"` // "public" or "private"
-	OwnerID   uuid.UUID `json:"owner_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Type        string    `json:"type"` // "public" or "private"
+	OwnerID     uuid.UUID `json:"owner_id"`
+	MemberCount int       `json:"member_count"`
+	CreatedAt   time.Time `json:"created_at"`
 	// Note: Description, AvatarURL, LastMessage* fields are optional and
 	// not currently used in MVP. Add when needed for specific features.
 }
@@ -47,12 +60,14 @@ type GroupMemberResponse struct {
 }
 
 type JoinRequestResponse struct {
-	ID        uuid.UUID `json:"id"`
-	UserID    uuid.UUID `json:"user_id"`
-	GroupID   uuid.UUID `json:"group_id"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	// Note: Message, HandledBy, HandledAt are optional fields (for future approval workflow)
+	ID        uuid.UUID  `json:"id"`
+	UserID    uuid.UUID  `json:"user_id"`
+	GroupID   uuid.UUID  `json:"group_id"`
+	Status    string     `json:"status"`
+	CreatedAt time.Time  `json:"created_at"`
+	HandledBy *uuid.UUID `json:"handled_by,omitempty"`
+	HandledAt *time.Time `json:"handled_at,omitempty"`
+	// Note: Message is an optional field (for future approval workflow)
 	// and not currently used in MVP. Add when implementing approval actions.
 }
 
@@ -73,11 +88,12 @@ func toGroupResponse(g *ent.Group) GroupResponse {
 		typeStr = "public"
 	}
 	return GroupResponse{
-		ID:        g.ID,
-		Name:      g.Name,
-		Type:      typeStr,
-		OwnerID:   g.OwnerID,
-		CreatedAt: g.CreatedAt,
+		ID:          g.ID,
+		Name:        g.Name,
+		Type:        typeStr,
+		OwnerID:     g.OwnerID,
+		MemberCount: g.MemberCount,
+		CreatedAt:   g.CreatedAt,
 	}
 }
 
@@ -120,6 +136,8 @@ func toJoinRequestResponse(r *ent.GroupJoinRequest) JoinRequestResponse {
 		GroupID:   r.GroupID,
 		Status:    string(r.Status),
 		CreatedAt: r.CreatedAt,
+		HandledBy: r.HandledBy,
+		HandledAt: r.HandledAt,
 	}
 }
 

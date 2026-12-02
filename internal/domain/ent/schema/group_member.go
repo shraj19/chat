@@ -23,8 +23,8 @@ func (GroupMember) Fields() []ent.Field {
 		field.UUID("group_id", uuid.UUID{}),
 		field.UUID("user_id", uuid.UUID{}),
 
-		// Role within the group (owner is tracked on Group.owner_id)
-		field.Enum("role").Values("admin", "member").Default("member"),
+		// Role within the group ("owner", "admin", "member")
+		field.Enum("role").Values("owner", "admin", "member").Default("member"),
 
 		field.Time("joined_at").Default(time.Now).Immutable(),
 	}

@@ -7,21 +7,24 @@ import (
 	"github.com/google/uuid"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/constants"
+	"chat-v2/internal/domain"
 	"chat-v2/internal/domain/ent"
 	entgroup "chat-v2/internal/domain/ent/group"
-	"chat-v2/internal/message"
 	"chat-v2/internal/pkg/httpx"
 )
 
 type Handler struct {
 	repo    *Repository
-	msgRepo *message.MongoRepository
+	msgRepo domain.MessageRepository
+	maxBody int64
 }
 
-func NewHandler(repo *Repository, msgRepo *message.MongoRepository) *Handler {
+func NewHandler(repo *Repository, msgRepo domain.MessageRepository) *Handler {
 	return &Handler{
 		repo:    repo,
 		msgRepo: msgRepo,
+		maxBody: constants.DefaultMaxRequestBody,
 	}
 }
 
@@ -34,8 +37,13 @@ func (h *Handler) Create() http.HandlerFunc {
 		}
 
 		var req CreateGroupRequest
-		if err := httpx.DecodeJSON(r, &req); err != nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+		if err := httpx.DecodeJSON(r, &req, h.maxBody); err != nil {
+			switch {
+			case errors.Is(err, httpx.ErrBodyTooLarge):
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			default:
+				httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+			}
 			return
 		}
 
@@ -335,7 +343,8 @@ func (h *Handler) RejectRequest() http.HandlerFunc {
 }
 
 
-// Leave handles POST /api/group/{id}/leave
+// Leave handles POST /api/group/{id}/leave.
+// Returns 403 Forbidden if the group owner attempts to leave without transferring ownership.
 func (h *Handler) Leave() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := auth.MustUserID(w, r)
@@ -343,32 +352,199 @@ func (h *Handler) Leave() http.HandlerFunc {
 			return
 		}
 
-		groupID, err := uuid.Parse(r.PathValue("id"))
-		if err != nil || groupID == uuid.Nil {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid group id")
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
 			return
 		}
 
-		// Verify user is a member
-		isMember, err := h.repo.IsMember(r.Context(), groupID, userID)
-		if err != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify membership")
-			return
-		}
-		if !isMember {
-			httpx.WriteError(w, http.StatusNotFound, "user is not a member of this group")
-			return
-		}
-
-		// Remove the user
-		if err := h.repo.RemoveMember(r.Context(), groupID, userID); err != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, "failed to leave group")
+		if err := h.repo.LeaveGroup(r.Context(), groupID, userID); err != nil {
+			writeGroupActionError(w, err, "failed to leave group")
 			return
 		}
 
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 		})
+	}
+}
+
+// TransferOwnership handles POST /api/group/{id}/transfer (owner only).
+func (h *Handler) TransferOwnership() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
+			return
+		}
+
+		var req TransferOwnershipRequest
+		if err := httpx.DecodeJSON(r, &req, h.maxBody); err != nil {
+			switch {
+			case errors.Is(err, httpx.ErrBodyTooLarge):
+				httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			default:
+				httpx.WriteError(w, http.StatusBadRequest, "invalid new_owner_id")
+			}
+			return
+		}
+		if req.NewOwnerID == uuid.Nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid new_owner_id")
+			return
+		}
+
+		if err := h.repo.TransferOwnership(r.Context(), groupID, userID, req.NewOwnerID); err != nil {
+			writeGroupActionError(w, err, "failed to transfer ownership")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+		})
+	}
+}
+
+// PromoteToAdmin handles POST /api/group/{id}/members/{userId}/promote (owner only).
+func (h *Handler) PromoteToAdmin() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
+			return
+		}
+
+		targetID, ok := parsePathUUID(w, r, "userId", "invalid user id")
+		if !ok {
+			return
+		}
+
+		member, err := h.repo.PromoteToAdmin(r.Context(), groupID, userID, targetID)
+		if err != nil {
+			writeGroupActionError(w, err, "failed to promote member")
+			return
+		}
+
+		memberResp := toGroupMemberResponse(member)
+		httpx.WriteJSON(w, http.StatusOK, JoinResponse{
+			Member: &memberResp,
+		})
+	}
+}
+
+// DemoteToMember handles POST /api/group/{id}/members/{userId}/demote (owner only).
+func (h *Handler) DemoteToMember() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
+			return
+		}
+
+		targetID, ok := parsePathUUID(w, r, "userId", "invalid user id")
+		if !ok {
+			return
+		}
+
+		member, err := h.repo.DemoteToMember(r.Context(), groupID, userID, targetID)
+		if err != nil {
+			writeGroupActionError(w, err, "failed to demote member")
+			return
+		}
+
+		memberResp := toGroupMemberResponse(member)
+		httpx.WriteJSON(w, http.StatusOK, JoinResponse{
+			Member: &memberResp,
+		})
+	}
+}
+
+// KickMember handles POST /api/group/{id}/members/{userId}/kick (owner or admin).
+func (h *Handler) KickMember() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
+			return
+		}
+
+		targetID, ok := parsePathUUID(w, r, "userId", "invalid user id")
+		if !ok {
+			return
+		}
+
+		if err := h.repo.KickMember(r.Context(), groupID, userID, targetID); err != nil {
+			writeGroupActionError(w, err, "failed to kick member")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+		})
+	}
+}
+
+// DeleteGroup handles DELETE /api/group/{id} (owner only).
+func (h *Handler) DeleteGroup() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.MustUserID(w, r)
+		if !ok {
+			return
+		}
+
+		groupID, ok := parsePathUUID(w, r, "id", "invalid group id")
+		if !ok {
+			return
+		}
+
+		if err := h.repo.DeleteGroup(r.Context(), groupID, userID); err != nil {
+			writeGroupActionError(w, err, "failed to delete group")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK, DeleteGroupResponse{
+			Success: true,
+		})
+	}
+}
+
+func parsePathUUID(w http.ResponseWriter, r *http.Request, param, errMsg string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue(param))
+	if err != nil || id == uuid.Nil {
+		httpx.WriteError(w, http.StatusBadRequest, errMsg)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func writeGroupActionError(w http.ResponseWriter, err error, fallbackMsg string) {
+	switch {
+	case errors.Is(err, ErrInvalidGroupID), errors.Is(err, ErrInvalidUserID),
+		errors.Is(err, ErrInvalidOwnerID), errors.Is(err, ErrInvalidRole):
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrOwnerCannotLeave), errors.Is(err, ErrNotGroupOwner),
+		errors.Is(err, ErrNotGroupAdmin), errors.Is(err, ErrCannotKickOwner),
+		errors.Is(err, ErrCannotKickAdmin), errors.Is(err, ErrCannotPromoteAdmin),
+		errors.Is(err, ErrCannotDemoteOwner):
+		httpx.WriteError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, ErrNotGroupMember), ent.IsNotFound(err):
+		httpx.WriteError(w, http.StatusNotFound, err.Error())
+	default:
+		httpx.WriteError(w, http.StatusInternalServerError, fallbackMsg)
 	}
 }
 

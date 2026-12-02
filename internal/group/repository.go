@@ -11,8 +11,9 @@ import (
 
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/domain/ent/group"
-	"chat-v2/internal/domain/ent/groupmember"
 	"chat-v2/internal/domain/ent/groupjoinrequest"
+	"chat-v2/internal/domain/ent/groupmember"
+	entmsg "chat-v2/internal/domain/ent/message"
 )
 
 var (
@@ -26,6 +27,14 @@ var (
 	ErrInvalidJoinRequestID  = errors.New("invalid join request ID")
 	ErrJoinRequestNotPending = errors.New("join request is not pending")
 	ErrNotGroupAdmin         = errors.New("user is not an admin of this group")
+	ErrOwnerCannotLeave      = errors.New("owner must transfer ownership before leaving")
+	ErrNotGroupOwner         = errors.New("user is not the group owner")
+	ErrNotGroupMember        = errors.New("user is not a member of this group")
+	ErrCannotKickOwner       = errors.New("cannot kick the group owner")
+	ErrCannotKickAdmin       = errors.New("admins cannot kick other admins")
+	ErrCannotPromoteAdmin    = errors.New("only the owner can promote to admin")
+	ErrCannotDemoteOwner     = errors.New("cannot demote the group owner")
+	ErrGroupNotEmpty         = errors.New("group has members; transfer or delete first")
 )
 
 type Repository struct {
@@ -91,7 +100,8 @@ func (r *Repository) GetOrCreateGroup(
 		Create().
 		SetName(trimmedName).
 		SetOwnerID(ownerID).
-		SetType(groupType)
+		SetType(groupType).
+		SetMemberCount(1)
 
 	if desc := strings.TrimSpace(description); desc != "" {
 		createBuilder.SetDescription(desc)
@@ -107,7 +117,7 @@ func (r *Repository) GetOrCreateGroup(
 		Create().
 		SetGroupID(grp.ID).
 		SetUserID(ownerID).
-		SetRole(groupmember.RoleAdmin).
+		SetRole(groupmember.RoleOwner).
 		Save(ctx)
 	if err != nil {
 		_ = tx.Rollback()
@@ -121,8 +131,9 @@ func (r *Repository) GetOrCreateGroup(
 	return grp, true, nil
 }
 
-// AddMember adds a user to a group with the specified role (defaults to "member").
-// If the user is already a member, it returns the existing membership record.
+// AddMember adds a user to a group with the specified role (defaults to "member")
+// and increments member_count atomically. If the user is already a member, it returns
+// the existing membership record without modifying member_count.
 func (r *Repository) AddMember(
 	ctx context.Context,
 	groupID, userID uuid.UUID,
@@ -143,32 +154,46 @@ func (r *Repository) AddMember(
 		}
 	}
 
-	member, err := r.client.GroupMember.
+	existing, err := r.getMember(ctx, r.client.GroupMember, groupID, userID)
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, ErrNotGroupMember) {
+		return nil, err
+	}
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	member, err := tx.GroupMember.
 		Create().
 		SetGroupID(groupID).
 		SetUserID(userID).
 		SetRole(memberRole).
 		Save(ctx)
-	if err == nil {
-		return member, nil
-	}
-
-	// Handle duplicate membership gracefully
-	if ent.IsConstraintError(err) {
-		existing, queryErr := r.client.GroupMember.
-			Query().
-			Where(
-				groupmember.GroupIDEQ(groupID),
-				groupmember.UserIDEQ(userID),
-			).
-			Only(ctx)
-		if queryErr != nil {
-			return nil, queryErr
+	if err != nil {
+		_ = tx.Rollback()
+		// Handle concurrent duplicate membership gracefully.
+		if ent.IsConstraintError(err) {
+			if existing, qErr := r.getMember(ctx, r.client.GroupMember, groupID, userID); qErr == nil {
+				return existing, nil
+			}
 		}
-		return existing, nil
+		return nil, err
 	}
 
-	return nil, err
+	if err := tx.Group.UpdateOneID(groupID).AddMemberCount(1).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return member, nil
 }
 
 // ListByUserID returns all groups where userID is a member, ordered by recent activity.
@@ -225,7 +250,7 @@ func (r *Repository) IsMember(ctx context.Context, groupID, userID uuid.UUID) (b
 		Exist(ctx)
 }
 
-// IsAdmin checks whether userID is an admin of groupID.
+// IsAdmin checks whether userID is an owner or admin of groupID.
 func (r *Repository) IsAdmin(ctx context.Context, groupID, userID uuid.UUID) (bool, error) {
 	if groupID == uuid.Nil {
 		return false, ErrInvalidGroupID
@@ -239,9 +264,42 @@ func (r *Repository) IsAdmin(ctx context.Context, groupID, userID uuid.UUID) (bo
 		Where(
 			groupmember.GroupIDEQ(groupID),
 			groupmember.UserIDEQ(userID),
-			groupmember.RoleEQ(groupmember.RoleAdmin),
+			groupmember.RoleIn(groupmember.RoleOwner, groupmember.RoleAdmin),
 		).
 		Exist(ctx)
+}
+
+func (r *Repository) getMember(ctx context.Context, mc *ent.GroupMemberClient, groupID, userID uuid.UUID) (*ent.GroupMember, error) {
+	m, err := mc.
+		Query().
+		Where(
+			groupmember.GroupIDEQ(groupID),
+			groupmember.UserIDEQ(userID),
+		).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, ErrNotGroupMember
+		}
+		return nil, err
+	}
+	return m, nil
+}
+
+// GetRole returns userID's role within groupID, or ErrNotGroupMember if not a member.
+func (r *Repository) GetRole(ctx context.Context, groupID, userID uuid.UUID) (groupmember.Role, error) {
+	if groupID == uuid.Nil {
+		return "", ErrInvalidGroupID
+	}
+	if userID == uuid.Nil {
+		return "", ErrInvalidUserID
+	}
+
+	m, err := r.getMember(ctx, r.client.GroupMember, groupID, userID)
+	if err != nil {
+		return "", err
+	}
+	return m.Role, nil
 }
 
 // RequestJoin creates a pending GroupJoinRequest for userID to join groupID.
@@ -353,10 +411,12 @@ func (r *Repository) ApproveJoinRequest(
 		return nil, err
 	}
 
-	// Update request status
+	// Update request status with audit fields
 	_, err = tx.GroupJoinRequest.
 		UpdateOneID(req.ID).
 		SetStatus(groupjoinrequest.StatusAccepted).
+		SetHandledBy(adminID).
+		SetHandledAt(time.Now()).
 		Save(ctx)
 	if err != nil {
 		_ = tx.Rollback()
@@ -370,6 +430,11 @@ func (r *Repository) ApproveJoinRequest(
 		SetRole(groupmember.RoleMember).
 		Save(ctx)
 	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+
+	if err := tx.Group.UpdateOneID(groupID).AddMemberCount(1).Exec(ctx); err != nil {
 		_ = tx.Rollback()
 		return nil, err
 	}
@@ -415,6 +480,8 @@ func (r *Repository) RejectJoinRequest(
 	return r.client.GroupJoinRequest.
 		UpdateOneID(req.ID).
 		SetStatus(groupjoinrequest.StatusRejected).
+		SetHandledBy(adminID).
+		SetHandledAt(time.Now()).
 		Save(ctx)
 }
 
@@ -436,9 +503,9 @@ func (r *Repository) UpdateLastMessage(ctx context.Context, groupID, senderID uu
 }
 
 
-// RemoveMember removes a user from a group.
-// The user must be a member or an error is returned.
-func (r *Repository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error {
+// LeaveGroup removes a non-owner member from a group and decrements member_count.
+// Returns ErrOwnerCannotLeave if the group owner attempts to leave without transferring ownership.
+func (r *Repository) LeaveGroup(ctx context.Context, groupID, userID uuid.UUID) error {
 	if groupID == uuid.Nil {
 		return ErrInvalidGroupID
 	}
@@ -446,25 +513,279 @@ func (r *Repository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID
 		return ErrInvalidUserID
 	}
 
-	// Check if user is a member
-	isMember, err := r.IsMember(ctx, groupID, userID)
+	tx, err := r.client.Tx(ctx)
 	if err != nil {
 		return err
 	}
-	if !isMember {
-		return errors.New("user is not a member of this group")
+
+	grp, err := tx.Group.Get(ctx, groupID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
 	}
 
-	// Delete the membership
-	_, err = r.client.GroupMember.
-		Delete().
-		Where(
-			groupmember.GroupIDEQ(groupID),
-			groupmember.UserIDEQ(userID),
-		).
-		Exec(ctx)
+	member, err := r.getMember(ctx, tx.GroupMember, groupID, userID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
 
-	return err
+	if member.Role == groupmember.RoleOwner || grp.OwnerID == userID {
+		_ = tx.Rollback()
+		return ErrOwnerCannotLeave
+	}
+
+	if err := tx.GroupMember.DeleteOneID(member.ID).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if err := tx.Group.UpdateOneID(groupID).AddMemberCount(-1).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// RemoveMember is an alias for LeaveGroup kept for compatibility.
+func (r *Repository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error {
+	return r.LeaveGroup(ctx, groupID, userID)
+}
+
+// TransferOwnership transfers ownership from currentOwnerID to newOwnerID (who must be a member).
+// Demotes the previous owner to admin and promotes the new owner to owner inside a transaction.
+func (r *Repository) TransferOwnership(ctx context.Context, groupID, currentOwnerID, newOwnerID uuid.UUID) error {
+	if groupID == uuid.Nil {
+		return ErrInvalidGroupID
+	}
+	if currentOwnerID == uuid.Nil || newOwnerID == uuid.Nil {
+		return ErrInvalidUserID
+	}
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+
+	grp, err := tx.Group.Get(ctx, groupID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	currentMember, err := r.getMember(ctx, tx.GroupMember, groupID, currentOwnerID)
+	if err != nil {
+		_ = tx.Rollback()
+		if errors.Is(err, ErrNotGroupMember) {
+			return ErrNotGroupOwner
+		}
+		return err
+	}
+	if grp.OwnerID != currentOwnerID || currentMember.Role != groupmember.RoleOwner {
+		_ = tx.Rollback()
+		return ErrNotGroupOwner
+	}
+
+	if currentOwnerID == newOwnerID {
+		_ = tx.Rollback()
+		return nil
+	}
+
+	newMember, err := r.getMember(ctx, tx.GroupMember, groupID, newOwnerID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if err := tx.Group.UpdateOneID(groupID).SetOwnerID(newOwnerID).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.GroupMember.UpdateOneID(currentMember.ID).SetRole(groupmember.RoleAdmin).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.GroupMember.UpdateOneID(newMember.ID).SetRole(groupmember.RoleOwner).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// PromoteToAdmin promotes a group member to admin. Only the group owner may promote.
+func (r *Repository) PromoteToAdmin(ctx context.Context, groupID, actorID, targetID uuid.UUID) (*ent.GroupMember, error) {
+	if groupID == uuid.Nil {
+		return nil, ErrInvalidGroupID
+	}
+	if actorID == uuid.Nil || targetID == uuid.Nil {
+		return nil, ErrInvalidUserID
+	}
+
+	actor, err := r.getMember(ctx, r.client.GroupMember, groupID, actorID)
+	if err != nil {
+		if errors.Is(err, ErrNotGroupMember) {
+			return nil, ErrCannotPromoteAdmin
+		}
+		return nil, err
+	}
+	if actor.Role != groupmember.RoleOwner {
+		return nil, ErrCannotPromoteAdmin
+	}
+
+	target, err := r.getMember(ctx, r.client.GroupMember, groupID, targetID)
+	if err != nil {
+		return nil, err
+	}
+	if target.Role == groupmember.RoleOwner {
+		return nil, ErrInvalidRole
+	}
+	if target.Role == groupmember.RoleAdmin {
+		return target, nil
+	}
+
+	return r.client.GroupMember.
+		UpdateOneID(target.ID).
+		SetRole(groupmember.RoleAdmin).
+		Save(ctx)
+}
+
+// DemoteToMember demotes a group admin to regular member. Only the group owner may demote.
+func (r *Repository) DemoteToMember(ctx context.Context, groupID, actorID, targetID uuid.UUID) (*ent.GroupMember, error) {
+	if groupID == uuid.Nil {
+		return nil, ErrInvalidGroupID
+	}
+	if actorID == uuid.Nil || targetID == uuid.Nil {
+		return nil, ErrInvalidUserID
+	}
+
+	actor, err := r.getMember(ctx, r.client.GroupMember, groupID, actorID)
+	if err != nil {
+		if errors.Is(err, ErrNotGroupMember) {
+			return nil, ErrNotGroupOwner
+		}
+		return nil, err
+	}
+	if actor.Role != groupmember.RoleOwner {
+		return nil, ErrNotGroupOwner
+	}
+
+	target, err := r.getMember(ctx, r.client.GroupMember, groupID, targetID)
+	if err != nil {
+		return nil, err
+	}
+	if target.Role == groupmember.RoleOwner {
+		return nil, ErrCannotDemoteOwner
+	}
+	if target.Role == groupmember.RoleMember {
+		return target, nil
+	}
+
+	return r.client.GroupMember.
+		UpdateOneID(target.ID).
+		SetRole(groupmember.RoleMember).
+		Save(ctx)
+}
+
+// KickMember removes targetID from the group and decrements member_count.
+// Owners can kick admins and members (not themselves); admins can kick members only.
+func (r *Repository) KickMember(ctx context.Context, groupID, actorID, targetID uuid.UUID) error {
+	if groupID == uuid.Nil {
+		return ErrInvalidGroupID
+	}
+	if actorID == uuid.Nil || targetID == uuid.Nil {
+		return ErrInvalidUserID
+	}
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+
+	actor, err := r.getMember(ctx, tx.GroupMember, groupID, actorID)
+	if err != nil {
+		_ = tx.Rollback()
+		if errors.Is(err, ErrNotGroupMember) {
+			return ErrNotGroupAdmin
+		}
+		return err
+	}
+	if actor.Role != groupmember.RoleOwner && actor.Role != groupmember.RoleAdmin {
+		_ = tx.Rollback()
+		return ErrNotGroupAdmin
+	}
+
+	target, err := r.getMember(ctx, tx.GroupMember, groupID, targetID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if target.Role == groupmember.RoleOwner {
+		_ = tx.Rollback()
+		return ErrCannotKickOwner
+	}
+	if actor.Role == groupmember.RoleAdmin && target.Role == groupmember.RoleAdmin {
+		_ = tx.Rollback()
+		return ErrCannotKickAdmin
+	}
+
+	if err := tx.GroupMember.DeleteOneID(target.ID).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if err := tx.Group.UpdateOneID(groupID).AddMemberCount(-1).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// DeleteGroup hard-deletes a group, its join requests, and its memberships inside a transaction.
+// Only the group owner may delete the group.
+func (r *Repository) DeleteGroup(ctx context.Context, groupID, ownerID uuid.UUID) error {
+	if groupID == uuid.Nil {
+		return ErrInvalidGroupID
+	}
+	if ownerID == uuid.Nil {
+		return ErrInvalidOwnerID
+	}
+
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+
+	grp, err := tx.Group.Get(ctx, groupID)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if grp.OwnerID != ownerID {
+		_ = tx.Rollback()
+		return ErrNotGroupOwner
+	}
+
+	if _, err := tx.GroupJoinRequest.Delete().Where(groupjoinrequest.GroupIDEQ(groupID)).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.GroupMember.Delete().Where(groupmember.GroupIDEQ(groupID)).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Message.Delete().Where(entmsg.GroupIDEQ(groupID)).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.Group.DeleteOneID(groupID).Exec(ctx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // GetMembers fetches all members of a group.
