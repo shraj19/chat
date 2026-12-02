@@ -12,14 +12,21 @@ import (
 	"chat-v2/internal/message"
 )
 
-type mockDomainMsgRepo struct {
-	created []*domain.Message
-	err     error
+type mockMsgStoreRepo struct {
+	created   []*domain.Message
+	byKey     map[string]*domain.Message
+	createErr error
 }
 
-func (m *mockDomainMsgRepo) Create(ctx context.Context, msg *domain.Message) error {
-	if m.err != nil {
-		return m.err
+func newMockMsgStoreRepo() *mockMsgStoreRepo {
+	return &mockMsgStoreRepo{
+		byKey: make(map[string]*domain.Message),
+	}
+}
+
+func (m *mockMsgStoreRepo) Create(ctx context.Context, msg *domain.Message) error {
+	if m.createErr != nil {
+		return m.createErr
 	}
 	msg.ID = uuid.New().String()
 	msg.CreatedAt = time.Now().UTC()
@@ -27,50 +34,85 @@ func (m *mockDomainMsgRepo) Create(ctx context.Context, msg *domain.Message) err
 	return nil
 }
 
-func (m *mockDomainMsgRepo) FindByDMID(ctx context.Context, dmID uuid.UUID, before *domain.MessageCursor, limit int) (*domain.MessagePage, error) {
+func (m *mockMsgStoreRepo) CreateIdempotentWithMetadata(
+	ctx context.Context,
+	senderID, targetID uuid.UUID,
+	targetType domain.ConversationType,
+	content, clientMsgID, requestHash string,
+) (*domain.Message, bool, error) {
+	if m.createErr != nil {
+		return nil, false, m.createErr
+	}
+	if clientMsgID != "" {
+		key := senderID.String() + ":" + clientMsgID
+		if existing, ok := m.byKey[key]; ok {
+			return existing, false, nil
+		}
+		msg := &domain.Message{
+			ID:          uuid.New().String(),
+			SenderID:    senderID,
+			Content:     content,
+			RequestHash: requestHash,
+			CreatedAt:   time.Now().UTC(),
+		}
+		if targetType == domain.ConversationTypeDM {
+			msg.DMID = &targetID
+		} else {
+			msg.GroupID = &targetID
+		}
+		m.byKey[key] = msg
+		m.created = append(m.created, msg)
+		return msg, true, nil
+	}
+
+	msg := &domain.Message{
+		ID:          uuid.New().String(),
+		SenderID:    senderID,
+		Content:     content,
+		RequestHash: requestHash,
+		CreatedAt:   time.Now().UTC(),
+	}
+	if targetType == domain.ConversationTypeDM {
+		msg.DMID = &targetID
+	} else {
+		msg.GroupID = &targetID
+	}
+	m.created = append(m.created, msg)
+	return msg, true, nil
+}
+
+func (m *mockMsgStoreRepo) FindByDMID(ctx context.Context, dmID uuid.UUID, before *domain.MessageCursor, limit int) (*domain.MessagePage, error) {
 	return &domain.MessagePage{}, nil
 }
 
-func (m *mockDomainMsgRepo) FindByGroupID(ctx context.Context, groupID uuid.UUID, before *domain.MessageCursor, limit int) (*domain.MessagePage, error) {
+func (m *mockMsgStoreRepo) FindByGroupID(ctx context.Context, groupID uuid.UUID, before *domain.MessageCursor, limit int) (*domain.MessagePage, error) {
 	return &domain.MessagePage{}, nil
 }
 
-func (m *mockDomainMsgRepo) GetLatestByDMID(ctx context.Context, dmID uuid.UUID) (*domain.Message, error) {
+func (m *mockMsgStoreRepo) GetLatestByDMID(ctx context.Context, dmID uuid.UUID) (*domain.Message, error) {
 	return nil, nil
 }
 
-func (m *mockDomainMsgRepo) GetLatestByGroupID(ctx context.Context, groupID uuid.UUID) (*domain.Message, error) {
+func (m *mockMsgStoreRepo) GetLatestByGroupID(ctx context.Context, groupID uuid.UUID) (*domain.Message, error) {
 	return nil, nil
 }
 
 type mockDMTargetRepo struct {
 	isParticipant bool
 	err           error
-	updatedCount  int
 }
 
 func (m *mockDMTargetRepo) IsParticipant(ctx context.Context, dmID, userID uuid.UUID) (bool, error) {
 	return m.isParticipant, m.err
 }
 
-func (m *mockDMTargetRepo) UpdateLastMessage(ctx context.Context, dmID, senderID uuid.UUID, content string, at time.Time) error {
-	m.updatedCount++
-	return nil
-}
-
 type mockGroupTargetRepo struct {
-	isMember     bool
-	err          error
-	updatedCount int
+	isMember bool
+	err      error
 }
 
 func (m *mockGroupTargetRepo) IsMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error) {
 	return m.isMember, m.err
-}
-
-func (m *mockGroupTargetRepo) UpdateLastMessage(ctx context.Context, groupID, senderID uuid.UUID, content string, at time.Time) error {
-	m.updatedCount++
-	return nil
 }
 
 type mockPublisher struct {
@@ -84,15 +126,6 @@ func (m *mockPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) e
 	}
 	m.published = append(m.published, msg)
 	return nil
-}
-
-type mockDedupChecker struct {
-	isDup bool
-	err   error
-}
-
-func (m *mockDedupChecker) IsDuplicate(ctx context.Context, userID, clientMsgID string) (bool, error) {
-	return m.isDup, m.err
 }
 
 func TestService_Send_InvalidInputs(t *testing.T) {
@@ -149,10 +182,9 @@ func TestService_Send_InvalidInputs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := message.NewService(
-				&mockDomainMsgRepo{},
+				newMockMsgStoreRepo(),
 				&mockDMTargetRepo{isParticipant: true},
 				&mockGroupTargetRepo{isMember: true},
-				nil,
 				nil,
 			)
 
@@ -164,112 +196,115 @@ func TestService_Send_InvalidInputs(t *testing.T) {
 	}
 }
 
-func TestService_Send_DM_Success(t *testing.T) {
-	repo := &mockDomainMsgRepo{}
-	dmRepo := &mockDMTargetRepo{isParticipant: true}
-	groupRepo := &mockGroupTargetRepo{}
+func TestService_Send_DM_And_Group_Success(t *testing.T) {
+	repo := newMockMsgStoreRepo()
 	pub := &mockPublisher{}
-
-	svc := message.NewService(repo, dmRepo, groupRepo, pub, &mockDedupChecker{isDup: false})
+	svc := message.NewService(
+		repo,
+		&mockDMTargetRepo{isParticipant: true},
+		&mockGroupTargetRepo{isMember: true},
+		pub,
+	)
 
 	userID := uuid.New()
 	dmID := uuid.New()
-	event, err := svc.Send(context.Background(), userID, dmID, domain.ConversationTypeDM, "hello dm", "alice", "cid-1")
+	dmEvent, err := svc.Send(context.Background(), userID, dmID, domain.ConversationTypeDM, "hello dm", "alice", "cid-1")
 	if err != nil {
-		t.Fatalf("Send() error: %v", err)
+		t.Fatalf("Send DM error: %v", err)
 	}
-	if len(repo.created) != 1 || repo.created[0].DMID == nil || *repo.created[0].DMID != dmID || repo.created[0].GroupID != nil {
-		t.Fatalf("unexpected persisted message: %+v", repo.created)
+	if dmEvent.ConversationType != domain.ConversationTypeDM || dmEvent.Content != "hello dm" {
+		t.Errorf("unexpected DM event: %+v", dmEvent)
 	}
-	if dmRepo.updatedCount != 1 || groupRepo.updatedCount != 0 {
-		t.Errorf("expected dmRepo.updatedCount=1, groupRepo.updatedCount=0; got %d, %d", dmRepo.updatedCount, groupRepo.updatedCount)
-	}
-	if len(pub.published) != 1 || pub.published[0].ConversationType != domain.ConversationTypeDM || pub.published[0].ID != event.ID {
-		t.Errorf("expected 1 published DM event, got %+v", pub.published)
-	}
-}
 
-func TestService_Send_Group_Success(t *testing.T) {
-	repo := &mockDomainMsgRepo{}
-	dmRepo := &mockDMTargetRepo{}
-	groupRepo := &mockGroupTargetRepo{isMember: true}
-	pub := &mockPublisher{}
-
-	svc := message.NewService(repo, dmRepo, groupRepo, pub, nil)
-
-	userID := uuid.New()
 	groupID := uuid.New()
-	event, err := svc.Send(context.Background(), userID, groupID, domain.ConversationTypeGroup, "hello group", "bob", "")
+	grpEvent, err := svc.Send(context.Background(), userID, groupID, domain.ConversationTypeGroup, "hello group", "alice", "")
 	if err != nil {
-		t.Fatalf("Send() error: %v", err)
+		t.Fatalf("Send Group error: %v", err)
 	}
-	if len(repo.created) != 1 || repo.created[0].GroupID == nil || *repo.created[0].GroupID != groupID || repo.created[0].DMID != nil {
-		t.Fatalf("unexpected persisted message: %+v", repo.created)
+	if grpEvent.ConversationType != domain.ConversationTypeGroup || grpEvent.Content != "hello group" {
+		t.Errorf("unexpected Group event: %+v", grpEvent)
 	}
-	if groupRepo.updatedCount != 1 || dmRepo.updatedCount != 0 {
-		t.Errorf("expected groupRepo.updatedCount=1, dmRepo.updatedCount=0; got %d, %d", groupRepo.updatedCount, dmRepo.updatedCount)
-	}
-	if len(pub.published) != 1 || pub.published[0].ConversationType != domain.ConversationTypeGroup || pub.published[0].ID != event.ID {
-		t.Errorf("expected 1 published group event, got %+v", pub.published)
+	if len(pub.published) != 2 {
+		t.Errorf("published = %d, want 2", len(pub.published))
 	}
 }
 
 func TestService_Send_Unauthorized(t *testing.T) {
-	t.Run("DM non-participant", func(t *testing.T) {
-		repo := &mockDomainMsgRepo{}
-		pub := &mockPublisher{}
-		svc := message.NewService(repo, &mockDMTargetRepo{isParticipant: false}, nil, pub, nil)
-
-		_, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeDM, "hello", "alice", "")
-		if !errors.Is(err, message.ErrNotParticipant) {
-			t.Errorf("expected ErrNotParticipant, got %v", err)
-		}
-		if len(repo.created) != 0 || len(pub.published) != 0 {
-			t.Error("expected no message persisted or published")
-		}
-	})
-
-	t.Run("Group non-member", func(t *testing.T) {
-		repo := &mockDomainMsgRepo{}
-		pub := &mockPublisher{}
-		svc := message.NewService(repo, nil, &mockGroupTargetRepo{isMember: false}, pub, nil)
-
-		_, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeGroup, "hello", "alice", "")
-		if !errors.Is(err, message.ErrNotParticipant) {
-			t.Errorf("expected ErrNotParticipant, got %v", err)
-		}
-		if len(repo.created) != 0 || len(pub.published) != 0 {
-			t.Error("expected no message persisted or published")
-		}
-	})
-}
-
-func TestService_Send_Duplicate(t *testing.T) {
-	repo := &mockDomainMsgRepo{}
+	repo := newMockMsgStoreRepo()
 	pub := &mockPublisher{}
-	svc := message.NewService(repo, &mockDMTargetRepo{isParticipant: true}, nil, pub, &mockDedupChecker{isDup: true})
+	svc := message.NewService(
+		repo,
+		&mockDMTargetRepo{isParticipant: false},
+		&mockGroupTargetRepo{isMember: false},
+		pub,
+	)
 
-	_, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeDM, "hello", "alice", "dup-id")
-	if !errors.Is(err, message.ErrDuplicateMessage) {
-		t.Errorf("expected ErrDuplicateMessage, got %v", err)
+	if _, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeDM, "hi", "alice", "c1"); !errors.Is(err, message.ErrNotParticipant) {
+		t.Errorf("DM unauthorized = %v, want ErrNotParticipant", err)
+	}
+	if _, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeGroup, "hi", "alice", "c2"); !errors.Is(err, message.ErrNotParticipant) {
+		t.Errorf("Group unauthorized = %v, want ErrNotParticipant", err)
 	}
 	if len(repo.created) != 0 || len(pub.published) != 0 {
-		t.Error("expected no message persisted or published for duplicate")
+		t.Error("expected no message persisted or published")
 	}
 }
 
-func TestCachedService_Send(t *testing.T) {
-	repo := &mockDomainMsgRepo{}
-	dmRepo := &mockDMTargetRepo{isParticipant: true}
+func TestService_Send_Idempotency(t *testing.T) {
+	repo := newMockMsgStoreRepo()
 	pub := &mockPublisher{}
-	svc := message.NewService(repo, dmRepo, nil, pub, nil)
-	cached := message.NewCachedService(svc, message.NewMemoryCache(time.Minute))
+	svc := message.NewService(
+		repo,
+		&mockDMTargetRepo{isParticipant: true},
+		nil,
+		pub,
+	)
 
-	event, err := cached.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeDM, "cached hello", "alice", "")
+	userID := uuid.New()
+	dmID := uuid.New()
+
+	ev1, err := svc.Send(context.Background(), userID, dmID, domain.ConversationTypeDM, "hello", "alice", "key-1")
 	if err != nil {
-		t.Fatalf("CachedService.Send() error: %v", err)
+		t.Fatalf("first Send failed: %v", err)
 	}
-	if event.Content != "cached hello" {
-		t.Errorf("expected content 'cached hello', got %q", event.Content)
+
+	// Same sender + same key + same payload -> returns original message without re-publishing
+	ev2, err := svc.Send(context.Background(), userID, dmID, domain.ConversationTypeDM, "hello", "alice", "key-1")
+	if err != nil {
+		t.Fatalf("duplicate Send failed: %v", err)
+	}
+	if ev2.ID != ev1.ID {
+		t.Errorf("duplicate ID = %s, want %s", ev2.ID, ev1.ID)
+	}
+	if len(repo.created) != 1 || len(pub.published) != 1 {
+		t.Errorf("expected 1 created and 1 published, got %d, %d", len(repo.created), len(pub.published))
+	}
+
+	// Same sender + same key + different payload -> ErrHashMismatch
+	if _, err := svc.Send(context.Background(), userID, dmID, domain.ConversationTypeDM, "different", "alice", "key-1"); !errors.Is(err, message.ErrHashMismatch) {
+		t.Errorf("conflicting payload = %v, want ErrHashMismatch", err)
+	}
+
+	// Different sender + same key -> succeeds independently
+	ev3, err := svc.Send(context.Background(), uuid.New(), dmID, domain.ConversationTypeDM, "hello", "bob", "key-1")
+	if err != nil {
+		t.Fatalf("different sender Send failed: %v", err)
+	}
+	if ev3.ID == ev1.ID {
+		t.Error("expected distinct message ID for different sender")
+	}
+}
+
+func TestService_Send_PublishFailureDoesNotFailSend(t *testing.T) {
+	repo := newMockMsgStoreRepo()
+	pub := &mockPublisher{err: errors.New("redis down")}
+	svc := message.NewService(repo, &mockDMTargetRepo{isParticipant: true}, nil, pub)
+
+	ev, err := svc.Send(context.Background(), uuid.New(), uuid.New(), domain.ConversationTypeDM, "hello", "alice", "key-pub-fail")
+	if err != nil {
+		t.Fatalf("Send should succeed even if publish fails: %v", err)
+	}
+	if ev == nil || ev.ID == "" {
+		t.Error("expected valid event")
 	}
 }

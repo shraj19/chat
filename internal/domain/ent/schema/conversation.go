@@ -31,7 +31,6 @@ func (Conversation) Fields() []ent.Field {
 // Edges of the Conversation.
 func (Conversation) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.To("messages", Message.Type),
 		edge.To("participants", ConversationParticipant.Type),
 	}
 }

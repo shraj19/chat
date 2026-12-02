@@ -5,7 +5,6 @@ package ent
 import (
 	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/conversationparticipant"
-	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
 	"context"
 	"database/sql/driver"
@@ -26,7 +25,6 @@ type ConversationQuery struct {
 	order            []conversation.OrderOption
 	inters           []Interceptor
 	predicates       []predicate.Conversation
-	withMessages     *MessageQuery
 	withParticipants *ConversationParticipantQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -62,28 +60,6 @@ func (_q *ConversationQuery) Unique(unique bool) *ConversationQuery {
 func (_q *ConversationQuery) Order(o ...conversation.OrderOption) *ConversationQuery {
 	_q.order = append(_q.order, o...)
 	return _q
-}
-
-// QueryMessages chains the current query on the "messages" edge.
-func (_q *ConversationQuery) QueryMessages() *MessageQuery {
-	query := (&MessageClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(conversation.Table, conversation.FieldID, selector),
-			sqlgraph.To(message.Table, message.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, conversation.MessagesTable, conversation.MessagesColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
 }
 
 // QueryParticipants chains the current query on the "participants" edge.
@@ -300,23 +276,11 @@ func (_q *ConversationQuery) Clone() *ConversationQuery {
 		order:            append([]conversation.OrderOption{}, _q.order...),
 		inters:           append([]Interceptor{}, _q.inters...),
 		predicates:       append([]predicate.Conversation{}, _q.predicates...),
-		withMessages:     _q.withMessages.Clone(),
 		withParticipants: _q.withParticipants.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
-}
-
-// WithMessages tells the query-builder to eager-load the nodes that are connected to
-// the "messages" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *ConversationQuery) WithMessages(opts ...func(*MessageQuery)) *ConversationQuery {
-	query := (&MessageClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withMessages = query
-	return _q
 }
 
 // WithParticipants tells the query-builder to eager-load the nodes that are connected to
@@ -408,8 +372,7 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	var (
 		nodes       = []*Conversation{}
 		_spec       = _q.querySpec()
-		loadedTypes = [2]bool{
-			_q.withMessages != nil,
+		loadedTypes = [1]bool{
 			_q.withParticipants != nil,
 		}
 	)
@@ -431,13 +394,6 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withMessages; query != nil {
-		if err := _q.loadMessages(ctx, query, nodes,
-			func(n *Conversation) { n.Edges.Messages = []*Message{} },
-			func(n *Conversation, e *Message) { n.Edges.Messages = append(n.Edges.Messages, e) }); err != nil {
-			return nil, err
-		}
-	}
 	if query := _q.withParticipants; query != nil {
 		if err := _q.loadParticipants(ctx, query, nodes,
 			func(n *Conversation) { n.Edges.Participants = []*ConversationParticipant{} },
@@ -450,36 +406,6 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	return nodes, nil
 }
 
-func (_q *ConversationQuery) loadMessages(ctx context.Context, query *MessageQuery, nodes []*Conversation, init func(*Conversation), assign func(*Conversation, *Message)) error {
-	fks := make([]driver.Value, 0, len(nodes))
-	nodeids := make(map[uuid.UUID]*Conversation)
-	for i := range nodes {
-		fks = append(fks, nodes[i].ID)
-		nodeids[nodes[i].ID] = nodes[i]
-		if init != nil {
-			init(nodes[i])
-		}
-	}
-	if len(query.ctx.Fields) > 0 {
-		query.ctx.AppendFieldOnce(message.FieldConversationID)
-	}
-	query.Where(predicate.Message(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(conversation.MessagesColumn), fks...))
-	}))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		fk := n.ConversationID
-		node, ok := nodeids[fk]
-		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "conversation_id" returned %v for node %v`, fk, n.ID)
-		}
-		assign(node, n)
-	}
-	return nil
-}
 func (_q *ConversationQuery) loadParticipants(ctx context.Context, query *ConversationParticipantQuery, nodes []*Conversation, init func(*Conversation), assign func(*Conversation, *ConversationParticipant)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[uuid.UUID]*Conversation)

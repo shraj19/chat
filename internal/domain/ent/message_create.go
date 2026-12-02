@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/user"
 	"context"
@@ -23,15 +22,65 @@ type MessageCreate struct {
 	hooks    []Hook
 }
 
-// SetConversationID sets the "conversation_id" field.
-func (_c *MessageCreate) SetConversationID(v uuid.UUID) *MessageCreate {
-	_c.mutation.SetConversationID(v)
+// SetDmID sets the "dm_id" field.
+func (_c *MessageCreate) SetDmID(v uuid.UUID) *MessageCreate {
+	_c.mutation.SetDmID(v)
+	return _c
+}
+
+// SetNillableDmID sets the "dm_id" field if the given value is not nil.
+func (_c *MessageCreate) SetNillableDmID(v *uuid.UUID) *MessageCreate {
+	if v != nil {
+		_c.SetDmID(*v)
+	}
+	return _c
+}
+
+// SetGroupID sets the "group_id" field.
+func (_c *MessageCreate) SetGroupID(v uuid.UUID) *MessageCreate {
+	_c.mutation.SetGroupID(v)
+	return _c
+}
+
+// SetNillableGroupID sets the "group_id" field if the given value is not nil.
+func (_c *MessageCreate) SetNillableGroupID(v *uuid.UUID) *MessageCreate {
+	if v != nil {
+		_c.SetGroupID(*v)
+	}
 	return _c
 }
 
 // SetSenderID sets the "sender_id" field.
 func (_c *MessageCreate) SetSenderID(v uuid.UUID) *MessageCreate {
 	_c.mutation.SetSenderID(v)
+	return _c
+}
+
+// SetClientMsgID sets the "client_msg_id" field.
+func (_c *MessageCreate) SetClientMsgID(v string) *MessageCreate {
+	_c.mutation.SetClientMsgID(v)
+	return _c
+}
+
+// SetNillableClientMsgID sets the "client_msg_id" field if the given value is not nil.
+func (_c *MessageCreate) SetNillableClientMsgID(v *string) *MessageCreate {
+	if v != nil {
+		_c.SetClientMsgID(*v)
+	}
+	return _c
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (_c *MessageCreate) SetRequestHash(v string) *MessageCreate {
+	_c.mutation.SetRequestHash(v)
+	return _c
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_c *MessageCreate) SetNillableRequestHash(v *string) *MessageCreate {
+	if v != nil {
+		_c.SetRequestHash(*v)
+	}
 	return _c
 }
 
@@ -67,11 +116,6 @@ func (_c *MessageCreate) SetNillableID(v *uuid.UUID) *MessageCreate {
 		_c.SetID(*v)
 	}
 	return _c
-}
-
-// SetConversation sets the "conversation" edge to the Conversation entity.
-func (_c *MessageCreate) SetConversation(v *Conversation) *MessageCreate {
-	return _c.SetConversationID(v.ID)
 }
 
 // SetSender sets the "sender" edge to the User entity.
@@ -126,9 +170,6 @@ func (_c *MessageCreate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *MessageCreate) check() error {
-	if _, ok := _c.mutation.ConversationID(); !ok {
-		return &ValidationError{Name: "conversation_id", err: errors.New(`ent: missing required field "Message.conversation_id"`)}
-	}
 	if _, ok := _c.mutation.SenderID(); !ok {
 		return &ValidationError{Name: "sender_id", err: errors.New(`ent: missing required field "Message.sender_id"`)}
 	}
@@ -142,9 +183,6 @@ func (_c *MessageCreate) check() error {
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Message.created_at"`)}
-	}
-	if len(_c.mutation.ConversationIDs()) == 0 {
-		return &ValidationError{Name: "conversation", err: errors.New(`ent: missing required edge "Message.conversation"`)}
 	}
 	if len(_c.mutation.SenderIDs()) == 0 {
 		return &ValidationError{Name: "sender", err: errors.New(`ent: missing required edge "Message.sender"`)}
@@ -184,6 +222,22 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = &id
 	}
+	if value, ok := _c.mutation.DmID(); ok {
+		_spec.SetField(message.FieldDmID, field.TypeUUID, value)
+		_node.DmID = &value
+	}
+	if value, ok := _c.mutation.GroupID(); ok {
+		_spec.SetField(message.FieldGroupID, field.TypeUUID, value)
+		_node.GroupID = &value
+	}
+	if value, ok := _c.mutation.ClientMsgID(); ok {
+		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
+		_node.ClientMsgID = &value
+	}
+	if value, ok := _c.mutation.RequestHash(); ok {
+		_spec.SetField(message.FieldRequestHash, field.TypeString, value)
+		_node.RequestHash = &value
+	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(message.FieldContent, field.TypeString, value)
 		_node.Content = value
@@ -191,23 +245,6 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(message.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
-	}
-	if nodes := _c.mutation.ConversationIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.ConversationTable,
-			Columns: []string{message.ConversationColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_node.ConversationID = nodes[0]
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.SenderIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

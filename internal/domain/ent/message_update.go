@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
 	"chat-v2/internal/domain/ent/user"
@@ -30,17 +29,43 @@ func (_u *MessageUpdate) Where(ps ...predicate.Message) *MessageUpdate {
 	return _u
 }
 
-// SetConversationID sets the "conversation_id" field.
-func (_u *MessageUpdate) SetConversationID(v uuid.UUID) *MessageUpdate {
-	_u.mutation.SetConversationID(v)
+// SetDmID sets the "dm_id" field.
+func (_u *MessageUpdate) SetDmID(v uuid.UUID) *MessageUpdate {
+	_u.mutation.SetDmID(v)
 	return _u
 }
 
-// SetNillableConversationID sets the "conversation_id" field if the given value is not nil.
-func (_u *MessageUpdate) SetNillableConversationID(v *uuid.UUID) *MessageUpdate {
+// SetNillableDmID sets the "dm_id" field if the given value is not nil.
+func (_u *MessageUpdate) SetNillableDmID(v *uuid.UUID) *MessageUpdate {
 	if v != nil {
-		_u.SetConversationID(*v)
+		_u.SetDmID(*v)
 	}
+	return _u
+}
+
+// ClearDmID clears the value of the "dm_id" field.
+func (_u *MessageUpdate) ClearDmID() *MessageUpdate {
+	_u.mutation.ClearDmID()
+	return _u
+}
+
+// SetGroupID sets the "group_id" field.
+func (_u *MessageUpdate) SetGroupID(v uuid.UUID) *MessageUpdate {
+	_u.mutation.SetGroupID(v)
+	return _u
+}
+
+// SetNillableGroupID sets the "group_id" field if the given value is not nil.
+func (_u *MessageUpdate) SetNillableGroupID(v *uuid.UUID) *MessageUpdate {
+	if v != nil {
+		_u.SetGroupID(*v)
+	}
+	return _u
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (_u *MessageUpdate) ClearGroupID() *MessageUpdate {
+	_u.mutation.ClearGroupID()
 	return _u
 }
 
@@ -58,6 +83,46 @@ func (_u *MessageUpdate) SetNillableSenderID(v *uuid.UUID) *MessageUpdate {
 	return _u
 }
 
+// SetClientMsgID sets the "client_msg_id" field.
+func (_u *MessageUpdate) SetClientMsgID(v string) *MessageUpdate {
+	_u.mutation.SetClientMsgID(v)
+	return _u
+}
+
+// SetNillableClientMsgID sets the "client_msg_id" field if the given value is not nil.
+func (_u *MessageUpdate) SetNillableClientMsgID(v *string) *MessageUpdate {
+	if v != nil {
+		_u.SetClientMsgID(*v)
+	}
+	return _u
+}
+
+// ClearClientMsgID clears the value of the "client_msg_id" field.
+func (_u *MessageUpdate) ClearClientMsgID() *MessageUpdate {
+	_u.mutation.ClearClientMsgID()
+	return _u
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (_u *MessageUpdate) SetRequestHash(v string) *MessageUpdate {
+	_u.mutation.SetRequestHash(v)
+	return _u
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_u *MessageUpdate) SetNillableRequestHash(v *string) *MessageUpdate {
+	if v != nil {
+		_u.SetRequestHash(*v)
+	}
+	return _u
+}
+
+// ClearRequestHash clears the value of the "request_hash" field.
+func (_u *MessageUpdate) ClearRequestHash() *MessageUpdate {
+	_u.mutation.ClearRequestHash()
+	return _u
+}
+
 // SetContent sets the "content" field.
 func (_u *MessageUpdate) SetContent(v string) *MessageUpdate {
 	_u.mutation.SetContent(v)
@@ -72,11 +137,6 @@ func (_u *MessageUpdate) SetNillableContent(v *string) *MessageUpdate {
 	return _u
 }
 
-// SetConversation sets the "conversation" edge to the Conversation entity.
-func (_u *MessageUpdate) SetConversation(v *Conversation) *MessageUpdate {
-	return _u.SetConversationID(v.ID)
-}
-
 // SetSender sets the "sender" edge to the User entity.
 func (_u *MessageUpdate) SetSender(v *User) *MessageUpdate {
 	return _u.SetSenderID(v.ID)
@@ -85,12 +145,6 @@ func (_u *MessageUpdate) SetSender(v *User) *MessageUpdate {
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdate) Mutation() *MessageMutation {
 	return _u.mutation
-}
-
-// ClearConversation clears the "conversation" edge to the Conversation entity.
-func (_u *MessageUpdate) ClearConversation() *MessageUpdate {
-	_u.mutation.ClearConversation()
-	return _u
 }
 
 // ClearSender clears the "sender" edge to the User entity.
@@ -133,9 +187,6 @@ func (_u *MessageUpdate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Message.content": %w`, err)}
 		}
 	}
-	if _u.mutation.ConversationCleared() && len(_u.mutation.ConversationIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Message.conversation"`)
-	}
 	if _u.mutation.SenderCleared() && len(_u.mutation.SenderIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Message.sender"`)
 	}
@@ -154,37 +205,32 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			}
 		}
 	}
+	if value, ok := _u.mutation.DmID(); ok {
+		_spec.SetField(message.FieldDmID, field.TypeUUID, value)
+	}
+	if _u.mutation.DmIDCleared() {
+		_spec.ClearField(message.FieldDmID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.GroupID(); ok {
+		_spec.SetField(message.FieldGroupID, field.TypeUUID, value)
+	}
+	if _u.mutation.GroupIDCleared() {
+		_spec.ClearField(message.FieldGroupID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.ClientMsgID(); ok {
+		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
+	}
+	if _u.mutation.ClientMsgIDCleared() {
+		_spec.ClearField(message.FieldClientMsgID, field.TypeString)
+	}
+	if value, ok := _u.mutation.RequestHash(); ok {
+		_spec.SetField(message.FieldRequestHash, field.TypeString, value)
+	}
+	if _u.mutation.RequestHashCleared() {
+		_spec.ClearField(message.FieldRequestHash, field.TypeString)
+	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(message.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.ConversationCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.ConversationTable,
-			Columns: []string{message.ConversationColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ConversationIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.ConversationTable,
-			Columns: []string{message.ConversationColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.SenderCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -235,17 +281,43 @@ type MessageUpdateOne struct {
 	mutation *MessageMutation
 }
 
-// SetConversationID sets the "conversation_id" field.
-func (_u *MessageUpdateOne) SetConversationID(v uuid.UUID) *MessageUpdateOne {
-	_u.mutation.SetConversationID(v)
+// SetDmID sets the "dm_id" field.
+func (_u *MessageUpdateOne) SetDmID(v uuid.UUID) *MessageUpdateOne {
+	_u.mutation.SetDmID(v)
 	return _u
 }
 
-// SetNillableConversationID sets the "conversation_id" field if the given value is not nil.
-func (_u *MessageUpdateOne) SetNillableConversationID(v *uuid.UUID) *MessageUpdateOne {
+// SetNillableDmID sets the "dm_id" field if the given value is not nil.
+func (_u *MessageUpdateOne) SetNillableDmID(v *uuid.UUID) *MessageUpdateOne {
 	if v != nil {
-		_u.SetConversationID(*v)
+		_u.SetDmID(*v)
 	}
+	return _u
+}
+
+// ClearDmID clears the value of the "dm_id" field.
+func (_u *MessageUpdateOne) ClearDmID() *MessageUpdateOne {
+	_u.mutation.ClearDmID()
+	return _u
+}
+
+// SetGroupID sets the "group_id" field.
+func (_u *MessageUpdateOne) SetGroupID(v uuid.UUID) *MessageUpdateOne {
+	_u.mutation.SetGroupID(v)
+	return _u
+}
+
+// SetNillableGroupID sets the "group_id" field if the given value is not nil.
+func (_u *MessageUpdateOne) SetNillableGroupID(v *uuid.UUID) *MessageUpdateOne {
+	if v != nil {
+		_u.SetGroupID(*v)
+	}
+	return _u
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (_u *MessageUpdateOne) ClearGroupID() *MessageUpdateOne {
+	_u.mutation.ClearGroupID()
 	return _u
 }
 
@@ -263,6 +335,46 @@ func (_u *MessageUpdateOne) SetNillableSenderID(v *uuid.UUID) *MessageUpdateOne 
 	return _u
 }
 
+// SetClientMsgID sets the "client_msg_id" field.
+func (_u *MessageUpdateOne) SetClientMsgID(v string) *MessageUpdateOne {
+	_u.mutation.SetClientMsgID(v)
+	return _u
+}
+
+// SetNillableClientMsgID sets the "client_msg_id" field if the given value is not nil.
+func (_u *MessageUpdateOne) SetNillableClientMsgID(v *string) *MessageUpdateOne {
+	if v != nil {
+		_u.SetClientMsgID(*v)
+	}
+	return _u
+}
+
+// ClearClientMsgID clears the value of the "client_msg_id" field.
+func (_u *MessageUpdateOne) ClearClientMsgID() *MessageUpdateOne {
+	_u.mutation.ClearClientMsgID()
+	return _u
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (_u *MessageUpdateOne) SetRequestHash(v string) *MessageUpdateOne {
+	_u.mutation.SetRequestHash(v)
+	return _u
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_u *MessageUpdateOne) SetNillableRequestHash(v *string) *MessageUpdateOne {
+	if v != nil {
+		_u.SetRequestHash(*v)
+	}
+	return _u
+}
+
+// ClearRequestHash clears the value of the "request_hash" field.
+func (_u *MessageUpdateOne) ClearRequestHash() *MessageUpdateOne {
+	_u.mutation.ClearRequestHash()
+	return _u
+}
+
 // SetContent sets the "content" field.
 func (_u *MessageUpdateOne) SetContent(v string) *MessageUpdateOne {
 	_u.mutation.SetContent(v)
@@ -277,11 +389,6 @@ func (_u *MessageUpdateOne) SetNillableContent(v *string) *MessageUpdateOne {
 	return _u
 }
 
-// SetConversation sets the "conversation" edge to the Conversation entity.
-func (_u *MessageUpdateOne) SetConversation(v *Conversation) *MessageUpdateOne {
-	return _u.SetConversationID(v.ID)
-}
-
 // SetSender sets the "sender" edge to the User entity.
 func (_u *MessageUpdateOne) SetSender(v *User) *MessageUpdateOne {
 	return _u.SetSenderID(v.ID)
@@ -290,12 +397,6 @@ func (_u *MessageUpdateOne) SetSender(v *User) *MessageUpdateOne {
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdateOne) Mutation() *MessageMutation {
 	return _u.mutation
-}
-
-// ClearConversation clears the "conversation" edge to the Conversation entity.
-func (_u *MessageUpdateOne) ClearConversation() *MessageUpdateOne {
-	_u.mutation.ClearConversation()
-	return _u
 }
 
 // ClearSender clears the "sender" edge to the User entity.
@@ -351,9 +452,6 @@ func (_u *MessageUpdateOne) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Message.content": %w`, err)}
 		}
 	}
-	if _u.mutation.ConversationCleared() && len(_u.mutation.ConversationIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Message.conversation"`)
-	}
 	if _u.mutation.SenderCleared() && len(_u.mutation.SenderIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Message.sender"`)
 	}
@@ -389,37 +487,32 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 			}
 		}
 	}
+	if value, ok := _u.mutation.DmID(); ok {
+		_spec.SetField(message.FieldDmID, field.TypeUUID, value)
+	}
+	if _u.mutation.DmIDCleared() {
+		_spec.ClearField(message.FieldDmID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.GroupID(); ok {
+		_spec.SetField(message.FieldGroupID, field.TypeUUID, value)
+	}
+	if _u.mutation.GroupIDCleared() {
+		_spec.ClearField(message.FieldGroupID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.ClientMsgID(); ok {
+		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
+	}
+	if _u.mutation.ClientMsgIDCleared() {
+		_spec.ClearField(message.FieldClientMsgID, field.TypeString)
+	}
+	if value, ok := _u.mutation.RequestHash(); ok {
+		_spec.SetField(message.FieldRequestHash, field.TypeString, value)
+	}
+	if _u.mutation.RequestHashCleared() {
+		_spec.ClearField(message.FieldRequestHash, field.TypeString)
+	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(message.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.ConversationCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.ConversationTable,
-			Columns: []string{message.ConversationColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ConversationIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.ConversationTable,
-			Columns: []string{message.ConversationColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.SenderCleared() {
 		edge := &sqlgraph.EdgeSpec{

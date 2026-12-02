@@ -2,9 +2,9 @@ package message
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -17,53 +17,66 @@ var (
 	ErrInvalidMessage   = errors.New("invalid message")
 	ErrDuplicateMessage = errors.New("duplicate message")
 	ErrInvalidTarget    = errors.New("invalid conversation target")
+	ErrHashMismatch     = errors.New("client_msg_id reused with different payload")
 )
 
-// DMTargetRepo provides membership checks and metadata updates for direct conversations.
+// DMTargetRepo provides membership checks for direct conversations.
 type DMTargetRepo interface {
 	IsParticipant(ctx context.Context, dmID, userID uuid.UUID) (bool, error)
-	UpdateLastMessage(ctx context.Context, dmID, senderID uuid.UUID, content string, at time.Time) error
 }
 
-// GroupTargetRepo provides membership checks and metadata updates for group conversations.
+// GroupTargetRepo provides membership checks for group conversations.
 type GroupTargetRepo interface {
 	IsMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error)
-	UpdateLastMessage(ctx context.Context, groupID, senderID uuid.UUID, content string, at time.Time) error
 }
 
-// DedupChecker handles message deduplication via client-provided IDs, scoped to the user.
-type DedupChecker interface {
-	IsDuplicate(ctx context.Context, userID, clientMsgID string) (bool, error)
+// MessageStoreRepo combines domain.MessageRepository with transactional
+// idempotent message creation and parent metadata updates in PostgreSQL.
+type MessageStoreRepo interface {
+	domain.MessageRepository
+	CreateIdempotentWithMetadata(
+		ctx context.Context,
+		senderID, targetID uuid.UUID,
+		targetType domain.ConversationType,
+		content, clientMsgID, requestHash string,
+	) (*domain.Message, bool, error)
 }
 
 // Service handles sending messages to both DM and group conversations,
-// persisting them in MongoDB, updating Postgres metadata, and publishing events.
+// persisting them transactionally in PostgreSQL and publishing events.
 type Service struct {
-	msgRepo   domain.MessageRepository
+	msgRepo   MessageStoreRepo
 	dmRepo    DMTargetRepo
 	groupRepo GroupTargetRepo
 	publisher domain.EventPublisher
-	dedup     DedupChecker
 }
 
 // NewService creates a unified message Service for DM and group targets.
 func NewService(
-	msgRepo domain.MessageRepository,
+	msgRepo MessageStoreRepo,
 	dmRepo DMTargetRepo,
 	groupRepo GroupTargetRepo,
 	publisher domain.EventPublisher,
-	dedup DedupChecker,
 ) *Service {
 	return &Service{
 		msgRepo:   msgRepo,
 		dmRepo:    dmRepo,
 		groupRepo: groupRepo,
 		publisher: publisher,
-		dedup:     dedup,
 	}
 }
 
-// Send validates, authorizes, persists, and publishes a message for a DM or group target.
+// requestHash computes a SHA-256 hash of the semantically relevant request
+// fields: conversation identity and message content.
+func requestHash(conversationID uuid.UUID, content string) string {
+	h := sha256.New()
+	h.Write([]byte(conversationID.String()))
+	h.Write([]byte(":"))
+	h.Write([]byte(content))
+	return string(h.Sum(nil))
+}
+
+// Send validates, authorizes, persists transactionally in PostgreSQL, and publishes a message.
 func (s *Service) Send(
 	ctx context.Context,
 	userID, targetID uuid.UUID,
@@ -77,17 +90,7 @@ func (s *Service) Send(
 		return nil, ErrInvalidTarget
 	}
 
-	// Idempotency check
-	if clientMsgID != "" && s.dedup != nil {
-		isDup, err := s.dedup.IsDuplicate(ctx, userID.String(), clientMsgID)
-		if err != nil {
-			logger.Warn("Dedup check failed", "error", err)
-		} else if isDup {
-			return nil, ErrDuplicateMessage
-		}
-	}
-
-	// Authorize sender against the target conversation
+	// Authorize sender against the target conversation BEFORE idempotency.
 	var (
 		authorized bool
 		err        error
@@ -111,31 +114,30 @@ func (s *Service) Send(
 		return nil, ErrNotParticipant
 	}
 
-	// Persist in MongoDB
-	msg := &domain.Message{
-		SenderID: userID,
-		Content:  content,
-	}
-	if targetType == domain.ConversationTypeDM {
-		msg.DMID = &targetID
-	} else {
-		msg.GroupID = &targetID
-	}
-
-	if err := s.msgRepo.Create(ctx, msg); err != nil {
+	// Persist message + update parent last_message_* metadata atomically in PostgreSQL.
+	hash := requestHash(targetID, content)
+	msg, isNew, err := s.msgRepo.CreateIdempotentWithMetadata(
+		ctx, userID, targetID, targetType, content, clientMsgID, hash,
+	)
+	if err != nil {
 		return nil, err
 	}
 
-	// Best-effort update of last_message_* metadata in Postgres
-	switch targetType {
-	case domain.ConversationTypeDM:
-		if err := s.dmRepo.UpdateLastMessage(ctx, targetID, userID, content, msg.CreatedAt); err != nil {
-			logger.Warn("Failed to update DM last_message_at", "error", err, "dm_id", targetID)
+	if !isNew {
+		if msg.RequestHash != hash {
+			return nil, ErrHashMismatch
 		}
-	case domain.ConversationTypeGroup:
-		if err := s.groupRepo.UpdateLastMessage(ctx, targetID, userID, content, msg.CreatedAt); err != nil {
-			logger.Warn("Failed to update group last_message_at", "error", err, "group_id", targetID)
-		}
+		return &domain.MessageEvent{
+			Type:             "message",
+			ID:               msg.ID,
+			SenderID:         msg.SenderID,
+			SenderUsername:   username,
+			ConversationID:   targetID,
+			ConversationType: targetType,
+			Content:          msg.Content,
+			CreatedAt:        msg.CreatedAt,
+			ClientMsgID:      clientMsgID,
+		}, nil
 	}
 
 	event := &domain.MessageEvent{
@@ -150,6 +152,7 @@ func (s *Service) Send(
 		ClientMsgID:      clientMsgID,
 	}
 
+	// Publish only AFTER the PostgreSQL transaction has committed.
 	if s.publisher != nil {
 		if err := s.publisher.Publish(ctx, event); err != nil {
 			logger.Error("Failed to publish message", "error", err)

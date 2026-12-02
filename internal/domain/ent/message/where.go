@@ -56,14 +56,29 @@ func IDLTE(id uuid.UUID) predicate.Message {
 	return predicate.Message(sql.FieldLTE(FieldID, id))
 }
 
-// ConversationID applies equality check predicate on the "conversation_id" field. It's identical to ConversationIDEQ.
-func ConversationID(v uuid.UUID) predicate.Message {
-	return predicate.Message(sql.FieldEQ(FieldConversationID, v))
+// DmID applies equality check predicate on the "dm_id" field. It's identical to DmIDEQ.
+func DmID(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldDmID, v))
+}
+
+// GroupID applies equality check predicate on the "group_id" field. It's identical to GroupIDEQ.
+func GroupID(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldGroupID, v))
 }
 
 // SenderID applies equality check predicate on the "sender_id" field. It's identical to SenderIDEQ.
 func SenderID(v uuid.UUID) predicate.Message {
 	return predicate.Message(sql.FieldEQ(FieldSenderID, v))
+}
+
+// ClientMsgID applies equality check predicate on the "client_msg_id" field. It's identical to ClientMsgIDEQ.
+func ClientMsgID(v string) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldClientMsgID, v))
+}
+
+// RequestHash applies equality check predicate on the "request_hash" field. It's identical to RequestHashEQ.
+func RequestHash(v string) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldRequestHash, v))
 }
 
 // Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
@@ -76,24 +91,104 @@ func CreatedAt(v time.Time) predicate.Message {
 	return predicate.Message(sql.FieldEQ(FieldCreatedAt, v))
 }
 
-// ConversationIDEQ applies the EQ predicate on the "conversation_id" field.
-func ConversationIDEQ(v uuid.UUID) predicate.Message {
-	return predicate.Message(sql.FieldEQ(FieldConversationID, v))
+// DmIDEQ applies the EQ predicate on the "dm_id" field.
+func DmIDEQ(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldDmID, v))
 }
 
-// ConversationIDNEQ applies the NEQ predicate on the "conversation_id" field.
-func ConversationIDNEQ(v uuid.UUID) predicate.Message {
-	return predicate.Message(sql.FieldNEQ(FieldConversationID, v))
+// DmIDNEQ applies the NEQ predicate on the "dm_id" field.
+func DmIDNEQ(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldNEQ(FieldDmID, v))
 }
 
-// ConversationIDIn applies the In predicate on the "conversation_id" field.
-func ConversationIDIn(vs ...uuid.UUID) predicate.Message {
-	return predicate.Message(sql.FieldIn(FieldConversationID, vs...))
+// DmIDIn applies the In predicate on the "dm_id" field.
+func DmIDIn(vs ...uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldIn(FieldDmID, vs...))
 }
 
-// ConversationIDNotIn applies the NotIn predicate on the "conversation_id" field.
-func ConversationIDNotIn(vs ...uuid.UUID) predicate.Message {
-	return predicate.Message(sql.FieldNotIn(FieldConversationID, vs...))
+// DmIDNotIn applies the NotIn predicate on the "dm_id" field.
+func DmIDNotIn(vs ...uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldNotIn(FieldDmID, vs...))
+}
+
+// DmIDGT applies the GT predicate on the "dm_id" field.
+func DmIDGT(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldGT(FieldDmID, v))
+}
+
+// DmIDGTE applies the GTE predicate on the "dm_id" field.
+func DmIDGTE(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldGTE(FieldDmID, v))
+}
+
+// DmIDLT applies the LT predicate on the "dm_id" field.
+func DmIDLT(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldLT(FieldDmID, v))
+}
+
+// DmIDLTE applies the LTE predicate on the "dm_id" field.
+func DmIDLTE(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldLTE(FieldDmID, v))
+}
+
+// DmIDIsNil applies the IsNil predicate on the "dm_id" field.
+func DmIDIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldDmID))
+}
+
+// DmIDNotNil applies the NotNil predicate on the "dm_id" field.
+func DmIDNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldDmID))
+}
+
+// GroupIDEQ applies the EQ predicate on the "group_id" field.
+func GroupIDEQ(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldGroupID, v))
+}
+
+// GroupIDNEQ applies the NEQ predicate on the "group_id" field.
+func GroupIDNEQ(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldNEQ(FieldGroupID, v))
+}
+
+// GroupIDIn applies the In predicate on the "group_id" field.
+func GroupIDIn(vs ...uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldIn(FieldGroupID, vs...))
+}
+
+// GroupIDNotIn applies the NotIn predicate on the "group_id" field.
+func GroupIDNotIn(vs ...uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldNotIn(FieldGroupID, vs...))
+}
+
+// GroupIDGT applies the GT predicate on the "group_id" field.
+func GroupIDGT(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldGT(FieldGroupID, v))
+}
+
+// GroupIDGTE applies the GTE predicate on the "group_id" field.
+func GroupIDGTE(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldGTE(FieldGroupID, v))
+}
+
+// GroupIDLT applies the LT predicate on the "group_id" field.
+func GroupIDLT(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldLT(FieldGroupID, v))
+}
+
+// GroupIDLTE applies the LTE predicate on the "group_id" field.
+func GroupIDLTE(v uuid.UUID) predicate.Message {
+	return predicate.Message(sql.FieldLTE(FieldGroupID, v))
+}
+
+// GroupIDIsNil applies the IsNil predicate on the "group_id" field.
+func GroupIDIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldGroupID))
+}
+
+// GroupIDNotNil applies the NotNil predicate on the "group_id" field.
+func GroupIDNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldGroupID))
 }
 
 // SenderIDEQ applies the EQ predicate on the "sender_id" field.
@@ -114,6 +209,156 @@ func SenderIDIn(vs ...uuid.UUID) predicate.Message {
 // SenderIDNotIn applies the NotIn predicate on the "sender_id" field.
 func SenderIDNotIn(vs ...uuid.UUID) predicate.Message {
 	return predicate.Message(sql.FieldNotIn(FieldSenderID, vs...))
+}
+
+// ClientMsgIDEQ applies the EQ predicate on the "client_msg_id" field.
+func ClientMsgIDEQ(v string) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldClientMsgID, v))
+}
+
+// ClientMsgIDNEQ applies the NEQ predicate on the "client_msg_id" field.
+func ClientMsgIDNEQ(v string) predicate.Message {
+	return predicate.Message(sql.FieldNEQ(FieldClientMsgID, v))
+}
+
+// ClientMsgIDIn applies the In predicate on the "client_msg_id" field.
+func ClientMsgIDIn(vs ...string) predicate.Message {
+	return predicate.Message(sql.FieldIn(FieldClientMsgID, vs...))
+}
+
+// ClientMsgIDNotIn applies the NotIn predicate on the "client_msg_id" field.
+func ClientMsgIDNotIn(vs ...string) predicate.Message {
+	return predicate.Message(sql.FieldNotIn(FieldClientMsgID, vs...))
+}
+
+// ClientMsgIDGT applies the GT predicate on the "client_msg_id" field.
+func ClientMsgIDGT(v string) predicate.Message {
+	return predicate.Message(sql.FieldGT(FieldClientMsgID, v))
+}
+
+// ClientMsgIDGTE applies the GTE predicate on the "client_msg_id" field.
+func ClientMsgIDGTE(v string) predicate.Message {
+	return predicate.Message(sql.FieldGTE(FieldClientMsgID, v))
+}
+
+// ClientMsgIDLT applies the LT predicate on the "client_msg_id" field.
+func ClientMsgIDLT(v string) predicate.Message {
+	return predicate.Message(sql.FieldLT(FieldClientMsgID, v))
+}
+
+// ClientMsgIDLTE applies the LTE predicate on the "client_msg_id" field.
+func ClientMsgIDLTE(v string) predicate.Message {
+	return predicate.Message(sql.FieldLTE(FieldClientMsgID, v))
+}
+
+// ClientMsgIDContains applies the Contains predicate on the "client_msg_id" field.
+func ClientMsgIDContains(v string) predicate.Message {
+	return predicate.Message(sql.FieldContains(FieldClientMsgID, v))
+}
+
+// ClientMsgIDHasPrefix applies the HasPrefix predicate on the "client_msg_id" field.
+func ClientMsgIDHasPrefix(v string) predicate.Message {
+	return predicate.Message(sql.FieldHasPrefix(FieldClientMsgID, v))
+}
+
+// ClientMsgIDHasSuffix applies the HasSuffix predicate on the "client_msg_id" field.
+func ClientMsgIDHasSuffix(v string) predicate.Message {
+	return predicate.Message(sql.FieldHasSuffix(FieldClientMsgID, v))
+}
+
+// ClientMsgIDIsNil applies the IsNil predicate on the "client_msg_id" field.
+func ClientMsgIDIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldClientMsgID))
+}
+
+// ClientMsgIDNotNil applies the NotNil predicate on the "client_msg_id" field.
+func ClientMsgIDNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldClientMsgID))
+}
+
+// ClientMsgIDEqualFold applies the EqualFold predicate on the "client_msg_id" field.
+func ClientMsgIDEqualFold(v string) predicate.Message {
+	return predicate.Message(sql.FieldEqualFold(FieldClientMsgID, v))
+}
+
+// ClientMsgIDContainsFold applies the ContainsFold predicate on the "client_msg_id" field.
+func ClientMsgIDContainsFold(v string) predicate.Message {
+	return predicate.Message(sql.FieldContainsFold(FieldClientMsgID, v))
+}
+
+// RequestHashEQ applies the EQ predicate on the "request_hash" field.
+func RequestHashEQ(v string) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldRequestHash, v))
+}
+
+// RequestHashNEQ applies the NEQ predicate on the "request_hash" field.
+func RequestHashNEQ(v string) predicate.Message {
+	return predicate.Message(sql.FieldNEQ(FieldRequestHash, v))
+}
+
+// RequestHashIn applies the In predicate on the "request_hash" field.
+func RequestHashIn(vs ...string) predicate.Message {
+	return predicate.Message(sql.FieldIn(FieldRequestHash, vs...))
+}
+
+// RequestHashNotIn applies the NotIn predicate on the "request_hash" field.
+func RequestHashNotIn(vs ...string) predicate.Message {
+	return predicate.Message(sql.FieldNotIn(FieldRequestHash, vs...))
+}
+
+// RequestHashGT applies the GT predicate on the "request_hash" field.
+func RequestHashGT(v string) predicate.Message {
+	return predicate.Message(sql.FieldGT(FieldRequestHash, v))
+}
+
+// RequestHashGTE applies the GTE predicate on the "request_hash" field.
+func RequestHashGTE(v string) predicate.Message {
+	return predicate.Message(sql.FieldGTE(FieldRequestHash, v))
+}
+
+// RequestHashLT applies the LT predicate on the "request_hash" field.
+func RequestHashLT(v string) predicate.Message {
+	return predicate.Message(sql.FieldLT(FieldRequestHash, v))
+}
+
+// RequestHashLTE applies the LTE predicate on the "request_hash" field.
+func RequestHashLTE(v string) predicate.Message {
+	return predicate.Message(sql.FieldLTE(FieldRequestHash, v))
+}
+
+// RequestHashContains applies the Contains predicate on the "request_hash" field.
+func RequestHashContains(v string) predicate.Message {
+	return predicate.Message(sql.FieldContains(FieldRequestHash, v))
+}
+
+// RequestHashHasPrefix applies the HasPrefix predicate on the "request_hash" field.
+func RequestHashHasPrefix(v string) predicate.Message {
+	return predicate.Message(sql.FieldHasPrefix(FieldRequestHash, v))
+}
+
+// RequestHashHasSuffix applies the HasSuffix predicate on the "request_hash" field.
+func RequestHashHasSuffix(v string) predicate.Message {
+	return predicate.Message(sql.FieldHasSuffix(FieldRequestHash, v))
+}
+
+// RequestHashIsNil applies the IsNil predicate on the "request_hash" field.
+func RequestHashIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldRequestHash))
+}
+
+// RequestHashNotNil applies the NotNil predicate on the "request_hash" field.
+func RequestHashNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldRequestHash))
+}
+
+// RequestHashEqualFold applies the EqualFold predicate on the "request_hash" field.
+func RequestHashEqualFold(v string) predicate.Message {
+	return predicate.Message(sql.FieldEqualFold(FieldRequestHash, v))
+}
+
+// RequestHashContainsFold applies the ContainsFold predicate on the "request_hash" field.
+func RequestHashContainsFold(v string) predicate.Message {
+	return predicate.Message(sql.FieldContainsFold(FieldRequestHash, v))
 }
 
 // ContentEQ applies the EQ predicate on the "content" field.
@@ -219,29 +464,6 @@ func CreatedAtLT(v time.Time) predicate.Message {
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
 func CreatedAtLTE(v time.Time) predicate.Message {
 	return predicate.Message(sql.FieldLTE(FieldCreatedAt, v))
-}
-
-// HasConversation applies the HasEdge predicate on the "conversation" edge.
-func HasConversation() predicate.Message {
-	return predicate.Message(func(s *sql.Selector) {
-		step := sqlgraph.NewStep(
-			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, ConversationTable, ConversationColumn),
-		)
-		sqlgraph.HasNeighbors(s, step)
-	})
-}
-
-// HasConversationWith applies the HasEdge predicate on the "conversation" edge with a given conditions (other predicates).
-func HasConversationWith(preds ...predicate.Conversation) predicate.Message {
-	return predicate.Message(func(s *sql.Selector) {
-		step := newConversationStep()
-		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
-			for _, p := range preds {
-				p(s)
-			}
-		})
-	})
 }
 
 // HasSender applies the HasEdge predicate on the "sender" edge.

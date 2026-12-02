@@ -5,7 +5,6 @@ package ent
 import (
 	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/conversationparticipant"
-	"chat-v2/internal/domain/ent/message"
 	"context"
 	"errors"
 	"fmt"
@@ -105,21 +104,6 @@ func (_c *ConversationCreate) SetNillableID(v *uuid.UUID) *ConversationCreate {
 		_c.SetID(*v)
 	}
 	return _c
-}
-
-// AddMessageIDs adds the "messages" edge to the Message entity by IDs.
-func (_c *ConversationCreate) AddMessageIDs(ids ...uuid.UUID) *ConversationCreate {
-	_c.mutation.AddMessageIDs(ids...)
-	return _c
-}
-
-// AddMessages adds the "messages" edges to the Message entity.
-func (_c *ConversationCreate) AddMessages(v ...*Message) *ConversationCreate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddMessageIDs(ids...)
 }
 
 // AddParticipantIDs adds the "participants" edge to the ConversationParticipant entity by IDs.
@@ -253,22 +237,6 @@ func (_c *ConversationCreate) createSpec() (*Conversation, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(conversation.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
-	}
-	if nodes := _c.mutation.MessagesIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.MessagesTable,
-			Columns: []string{conversation.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.ParticipantsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

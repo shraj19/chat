@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversation"
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/user"
 	"fmt"
@@ -20,10 +19,16 @@ type Message struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID uuid.UUID `json:"id,omitempty"`
-	// ConversationID holds the value of the "conversation_id" field.
-	ConversationID uuid.UUID `json:"conversation_id,omitempty"`
+	// DmID holds the value of the "dm_id" field.
+	DmID *uuid.UUID `json:"dm_id,omitempty"`
+	// GroupID holds the value of the "group_id" field.
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
 	// SenderID holds the value of the "sender_id" field.
 	SenderID uuid.UUID `json:"sender_id,omitempty"`
+	// ClientMsgID holds the value of the "client_msg_id" field.
+	ClientMsgID *string `json:"client_msg_id,omitempty"`
+	// RequestHash holds the value of the "request_hash" field.
+	RequestHash *string `json:"request_hash,omitempty"`
 	// Content holds the value of the "content" field.
 	Content string `json:"content,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
@@ -36,24 +41,11 @@ type Message struct {
 
 // MessageEdges holds the relations/edges for other nodes in the graph.
 type MessageEdges struct {
-	// Conversation holds the value of the conversation edge.
-	Conversation *Conversation `json:"conversation,omitempty"`
 	// Sender holds the value of the sender edge.
 	Sender *User `json:"sender,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
-}
-
-// ConversationOrErr returns the Conversation value or an error if the edge
-// was not loaded in eager-loading, or loaded but was not found.
-func (e MessageEdges) ConversationOrErr() (*Conversation, error) {
-	if e.Conversation != nil {
-		return e.Conversation, nil
-	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: conversation.Label}
-	}
-	return nil, &NotLoadedError{edge: "conversation"}
+	loadedTypes [1]bool
 }
 
 // SenderOrErr returns the Sender value or an error if the edge
@@ -61,7 +53,7 @@ func (e MessageEdges) ConversationOrErr() (*Conversation, error) {
 func (e MessageEdges) SenderOrErr() (*User, error) {
 	if e.Sender != nil {
 		return e.Sender, nil
-	} else if e.loadedTypes[1] {
+	} else if e.loadedTypes[0] {
 		return nil, &NotFoundError{label: user.Label}
 	}
 	return nil, &NotLoadedError{edge: "sender"}
@@ -72,11 +64,13 @@ func (*Message) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case message.FieldContent:
+		case message.FieldDmID, message.FieldGroupID:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case message.FieldClientMsgID, message.FieldRequestHash, message.FieldContent:
 			values[i] = new(sql.NullString)
 		case message.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
-		case message.FieldID, message.FieldConversationID, message.FieldSenderID:
+		case message.FieldID, message.FieldSenderID:
 			values[i] = new(uuid.UUID)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -99,17 +93,39 @@ func (_m *Message) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.ID = *value
 			}
-		case message.FieldConversationID:
-			if value, ok := values[i].(*uuid.UUID); !ok {
-				return fmt.Errorf("unexpected type %T for field conversation_id", values[i])
-			} else if value != nil {
-				_m.ConversationID = *value
+		case message.FieldDmID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field dm_id", values[i])
+			} else if value.Valid {
+				_m.DmID = new(uuid.UUID)
+				*_m.DmID = *value.S.(*uuid.UUID)
+			}
+		case message.FieldGroupID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field group_id", values[i])
+			} else if value.Valid {
+				_m.GroupID = new(uuid.UUID)
+				*_m.GroupID = *value.S.(*uuid.UUID)
 			}
 		case message.FieldSenderID:
 			if value, ok := values[i].(*uuid.UUID); !ok {
 				return fmt.Errorf("unexpected type %T for field sender_id", values[i])
 			} else if value != nil {
 				_m.SenderID = *value
+			}
+		case message.FieldClientMsgID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field client_msg_id", values[i])
+			} else if value.Valid {
+				_m.ClientMsgID = new(string)
+				*_m.ClientMsgID = value.String
+			}
+		case message.FieldRequestHash:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field request_hash", values[i])
+			} else if value.Valid {
+				_m.RequestHash = new(string)
+				*_m.RequestHash = value.String
 			}
 		case message.FieldContent:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -134,11 +150,6 @@ func (_m *Message) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Message) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
-}
-
-// QueryConversation queries the "conversation" edge of the Message entity.
-func (_m *Message) QueryConversation() *ConversationQuery {
-	return NewMessageClient(_m.config).QueryConversation(_m)
 }
 
 // QuerySender queries the "sender" edge of the Message entity.
@@ -169,11 +180,28 @@ func (_m *Message) String() string {
 	var builder strings.Builder
 	builder.WriteString("Message(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	builder.WriteString("conversation_id=")
-	builder.WriteString(fmt.Sprintf("%v", _m.ConversationID))
+	if v := _m.DmID; v != nil {
+		builder.WriteString("dm_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.GroupID; v != nil {
+		builder.WriteString("group_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("sender_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SenderID))
+	builder.WriteString(", ")
+	if v := _m.ClientMsgID; v != nil {
+		builder.WriteString("client_msg_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.RequestHash; v != nil {
+		builder.WriteString("request_hash=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("content=")
 	builder.WriteString(_m.Content)

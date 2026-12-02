@@ -15,27 +15,24 @@ const (
 	Label = "message"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
-	// FieldConversationID holds the string denoting the conversation_id field in the database.
-	FieldConversationID = "conversation_id"
+	// FieldDmID holds the string denoting the dm_id field in the database.
+	FieldDmID = "dm_id"
+	// FieldGroupID holds the string denoting the group_id field in the database.
+	FieldGroupID = "group_id"
 	// FieldSenderID holds the string denoting the sender_id field in the database.
 	FieldSenderID = "sender_id"
+	// FieldClientMsgID holds the string denoting the client_msg_id field in the database.
+	FieldClientMsgID = "client_msg_id"
+	// FieldRequestHash holds the string denoting the request_hash field in the database.
+	FieldRequestHash = "request_hash"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
-	// EdgeConversation holds the string denoting the conversation edge name in mutations.
-	EdgeConversation = "conversation"
 	// EdgeSender holds the string denoting the sender edge name in mutations.
 	EdgeSender = "sender"
 	// Table holds the table name of the message in the database.
 	Table = "messages"
-	// ConversationTable is the table that holds the conversation relation/edge.
-	ConversationTable = "messages"
-	// ConversationInverseTable is the table name for the Conversation entity.
-	// It exists in this package in order to avoid circular dependency with the "conversation" package.
-	ConversationInverseTable = "conversations"
-	// ConversationColumn is the table column denoting the conversation relation/edge.
-	ConversationColumn = "conversation_id"
 	// SenderTable is the table that holds the sender relation/edge.
 	SenderTable = "messages"
 	// SenderInverseTable is the table name for the User entity.
@@ -48,8 +45,11 @@ const (
 // Columns holds all SQL columns for message fields.
 var Columns = []string{
 	FieldID,
-	FieldConversationID,
+	FieldDmID,
+	FieldGroupID,
 	FieldSenderID,
+	FieldClientMsgID,
+	FieldRequestHash,
 	FieldContent,
 	FieldCreatedAt,
 }
@@ -81,14 +81,29 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
-// ByConversationID orders the results by the conversation_id field.
-func ByConversationID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldConversationID, opts...).ToFunc()
+// ByDmID orders the results by the dm_id field.
+func ByDmID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDmID, opts...).ToFunc()
+}
+
+// ByGroupID orders the results by the group_id field.
+func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGroupID, opts...).ToFunc()
 }
 
 // BySenderID orders the results by the sender_id field.
 func BySenderID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSenderID, opts...).ToFunc()
+}
+
+// ByClientMsgID orders the results by the client_msg_id field.
+func ByClientMsgID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientMsgID, opts...).ToFunc()
+}
+
+// ByRequestHash orders the results by the request_hash field.
+func ByRequestHash(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequestHash, opts...).ToFunc()
 }
 
 // ByContent orders the results by the content field.
@@ -101,25 +116,11 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
 }
 
-// ByConversationField orders the results by conversation field.
-func ByConversationField(field string, opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newConversationStep(), sql.OrderByField(field, opts...))
-	}
-}
-
 // BySenderField orders the results by sender field.
 func BySenderField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newSenderStep(), sql.OrderByField(field, opts...))
 	}
-}
-func newConversationStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(ConversationInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, ConversationTable, ConversationColumn),
-	)
 }
 func newSenderStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

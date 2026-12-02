@@ -36,28 +36,17 @@ type Conversation struct {
 
 // ConversationEdges holds the relations/edges for other nodes in the graph.
 type ConversationEdges struct {
-	// Messages holds the value of the messages edge.
-	Messages []*Message `json:"messages,omitempty"`
 	// Participants holds the value of the participants edge.
 	Participants []*ConversationParticipant `json:"participants,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
-}
-
-// MessagesOrErr returns the Messages value or an error if the edge
-// was not loaded in eager-loading.
-func (e ConversationEdges) MessagesOrErr() ([]*Message, error) {
-	if e.loadedTypes[0] {
-		return e.Messages, nil
-	}
-	return nil, &NotLoadedError{edge: "messages"}
+	loadedTypes [1]bool
 }
 
 // ParticipantsOrErr returns the Participants value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) ParticipantsOrErr() ([]*ConversationParticipant, error) {
-	if e.loadedTypes[1] {
+	if e.loadedTypes[0] {
 		return e.Participants, nil
 	}
 	return nil, &NotLoadedError{edge: "participants"}
@@ -139,11 +128,6 @@ func (_m *Conversation) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Conversation) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
-}
-
-// QueryMessages queries the "messages" edge of the Conversation entity.
-func (_m *Conversation) QueryMessages() *MessageQuery {
-	return NewConversationClient(_m.config).QueryMessages(_m)
 }
 
 // QueryParticipants queries the "participants" edge of the Conversation entity.

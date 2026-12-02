@@ -381,22 +381,6 @@ func (c *ConversationClient) GetX(ctx context.Context, id uuid.UUID) *Conversati
 	return obj
 }
 
-// QueryMessages queries the messages edge of a Conversation.
-func (c *ConversationClient) QueryMessages(_m *Conversation) *MessageQuery {
-	query := (&MessageClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(conversation.Table, conversation.FieldID, id),
-			sqlgraph.To(message.Table, message.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, conversation.MessagesTable, conversation.MessagesColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
 // QueryParticipants queries the participants edge of a Conversation.
 func (c *ConversationClient) QueryParticipants(_m *Conversation) *ConversationParticipantQuery {
 	query := (&ConversationParticipantClient{config: c.config}).Query()
@@ -1550,22 +1534,6 @@ func (c *MessageClient) GetX(ctx context.Context, id uuid.UUID) *Message {
 		panic(err)
 	}
 	return obj
-}
-
-// QueryConversation queries the conversation edge of a Message.
-func (c *MessageClient) QueryConversation(_m *Message) *ConversationQuery {
-	query := (&ConversationClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(message.Table, message.FieldID, id),
-			sqlgraph.To(conversation.Table, conversation.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, message.ConversationTable, message.ConversationColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
 }
 
 // QuerySender queries the sender edge of a Message.

@@ -17,6 +17,16 @@ import (
 
 const maxCachedMessages = 100
 
+// Message represents a cached message entry.
+type Message struct {
+	ID             uuid.UUID `json:"id"`
+	SenderID       uuid.UUID `json:"sender_id"`
+	SenderUsername string    `json:"sender_username"`
+	ConversationID uuid.UUID `json:"conversation_id"`
+	Content        string    `json:"content"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // MsgCache caches recent messages per conversation. Implementations must be
 // safe for concurrent use. GetRecent returns (nil, nil) on a miss so callers
 // can fall back to the database.

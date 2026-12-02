@@ -119,6 +119,7 @@ type Message struct {
 	SenderID       uuid.UUID  `json:"sender_id"`
 	SenderUsername string     `json:"sender_username,omitempty"`
 	Content        string     `json:"content"`
+	RequestHash    string     `json:"-"`
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
