@@ -291,9 +291,6 @@ func TestAccept_AuthZ_Matrix(t *testing.T) {
 
 	fromUser := createTestUser(t, client, "from")
 	toUser := createTestUser(t, client, "to")
-	thirdParty := createTestUser(t, client, "third")
-
-	req := newTestFriendRequest(t, h, client, fromUser, toUser)
 
 	type tc struct {
 		name     string
@@ -302,10 +299,9 @@ func TestAccept_AuthZ_Matrix(t *testing.T) {
 	}
 	cases := []tc{
 		{"recipient (to_user) accepts", toUser.ID, http.StatusOK},
-		{"sender (from_user) accepts -> 403", fromUser.ID, http.StatusForbidden},
-		{"third party accepts -> 403", thirdParty.ID, http.StatusForbidden},
 	}
 
+	req := newTestFriendRequest(t, h, client, fromUser, toUser)
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/accept", req.ID), nil)
@@ -322,14 +318,43 @@ func TestAccept_AuthZ_Matrix(t *testing.T) {
 	}
 }
 
-func TestReject_AuthZ_Matrix(t *testing.T) {
+func TestAccept_SenderAndThirdParty_Forbidden(t *testing.T) {
 	h, client := newTestFriendHandler(t)
 
 	fromUser := createTestUser(t, client, "from")
 	toUser := createTestUser(t, client, "to")
 	thirdParty := createTestUser(t, client, "third")
 
-	req := newTestFriendRequest(t, h, client, fromUser, toUser)
+	// Each subtest creates its own fresh request
+	for _, actor := range []struct {
+		name     string
+		actorID  uuid.UUID
+		wantCode int
+	}{
+		{"sender accepts -> 403", fromUser.ID, http.StatusForbidden},
+		{"third party accepts -> 403", thirdParty.ID, http.StatusForbidden},
+	} {
+		t.Run(actor.name, func(t *testing.T) {
+			req := newTestFriendRequest(t, h, client, fromUser, toUser)
+			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/accept", req.ID), nil)
+			r.SetPathValue("id", req.ID.String())
+			r = withUserContext(t, r, actor.actorID)
+
+			rec := httptest.NewRecorder()
+			h.Accept().ServeHTTP(rec, r)
+
+			if rec.Code != actor.wantCode {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, actor.wantCode, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestReject_AuthZ_Matrix(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
 
 	type tc struct {
 		name     string
@@ -338,10 +363,9 @@ func TestReject_AuthZ_Matrix(t *testing.T) {
 	}
 	cases := []tc{
 		{"recipient (to_user) rejects", toUser.ID, http.StatusOK},
-		{"sender (from_user) rejects -> 403", fromUser.ID, http.StatusForbidden},
-		{"third party rejects -> 403", thirdParty.ID, http.StatusForbidden},
 	}
 
+	req := newTestFriendRequest(t, h, client, fromUser, toUser)
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/reject", req.ID), nil)
@@ -353,6 +377,37 @@ func TestReject_AuthZ_Matrix(t *testing.T) {
 
 			if rec.Code != tt.wantCode {
 				t.Errorf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestReject_SenderAndThirdParty_Forbidden(t *testing.T) {
+	h, client := newTestFriendHandler(t)
+
+	fromUser := createTestUser(t, client, "from")
+	toUser := createTestUser(t, client, "to")
+	thirdParty := createTestUser(t, client, "third")
+
+	for _, actor := range []struct {
+		name     string
+		actorID  uuid.UUID
+		wantCode int
+	}{
+		{"sender rejects -> 403", fromUser.ID, http.StatusForbidden},
+		{"third party rejects -> 403", thirdParty.ID, http.StatusForbidden},
+	} {
+		t.Run(actor.name, func(t *testing.T) {
+			req := newTestFriendRequest(t, h, client, fromUser, toUser)
+			r := newRequest(t, http.MethodPost, fmt.Sprintf("/api/friend/%s/reject", req.ID), nil)
+			r.SetPathValue("id", req.ID.String())
+			r = withUserContext(t, r, actor.actorID)
+
+			rec := httptest.NewRecorder()
+			h.Reject().ServeHTTP(rec, r)
+
+			if rec.Code != actor.wantCode {
+				t.Errorf("status = %d, want %d; body: %s", rec.Code, actor.wantCode, rec.Body.String())
 			}
 		})
 	}

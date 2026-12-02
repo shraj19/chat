@@ -222,7 +222,7 @@ func TestMessages_NonParticipant_Returns403(t *testing.T) {
 
 	user1 := createTestUser(t, client, "user1")
 	user2 := createTestUser(t, client, "user2")
-	nonParticipant := createTestUser(t, client, "nonparticipant")
+	nonParticipant := createTestUser(t, client, "np")
 
 	// Create a DM between user1 and user2
 	dm, created, err := h.repo.GetOrCreateDM(ctx, user1.ID, user2.ID)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -593,17 +592,10 @@ func TestApproveRejectRequest_NonAdmin_Returns403(t *testing.T) {
 	owner := createTestUser(t, client, "owner")
 	admin := createTestUser(t, client, "admin")
 	member := createTestUser(t, client, "member")
-	requester := createTestUser(t, client, "requester")
 
 	grp, _, _ := h.repo.GetOrCreateGroup(ctx, "ApproveReject Group", "", owner.ID, entgroup.TypePrivate)
 	_, _ = h.repo.AddMember(ctx, grp.ID, admin.ID, "admin")
 	_, _ = h.repo.AddMember(ctx, grp.ID, member.ID, "member")
-
-	// Create a pending join request
-	joinReq, err := h.repo.RequestJoin(ctx, grp.ID, requester.ID)
-	if err != nil {
-		t.Fatalf("RequestJoin() error: %v", err)
-	}
 
 	type tc struct {
 		name     string
@@ -612,11 +604,11 @@ func TestApproveRejectRequest_NonAdmin_Returns403(t *testing.T) {
 		wantCode int
 	}
 	cases := []tc{
-		{"non-member approve -> 403", requester.ID, "approve", http.StatusForbidden},
+		{"non-member approve -> 403", uuid.New(), "approve", http.StatusForbidden},
 		{"member approve -> 403", member.ID, "approve", http.StatusForbidden},
 		{"admin approve -> 200", admin.ID, "approve", http.StatusOK},
 		{"owner approve -> 200", owner.ID, "approve", http.StatusOK},
-		{"non-member reject -> 403", requester.ID, "reject", http.StatusForbidden},
+		{"non-member reject -> 403", uuid.New(), "reject", http.StatusForbidden},
 		{"member reject -> 403", member.ID, "reject", http.StatusForbidden},
 		{"admin reject -> 200", admin.ID, "reject", http.StatusOK},
 		{"owner reject -> 200", owner.ID, "reject", http.StatusOK},
@@ -624,9 +616,11 @@ func TestApproveRejectRequest_NonAdmin_Returns403(t *testing.T) {
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			// Re-create the join request for each subtest (previous may have changed status)
-			_, err := h.repo.RequestJoin(ctx, grp.ID, requester.ID)
-			if err != nil && !errors.Is(err, ErrJoinRequestExists) {
+			// Create a fresh requester for each subtest (previous approve makes them a member)
+			requester := createTestUser(t, client, fmt.Sprintf("req_%s", tt.name[:5]))
+
+			joinReq, err := h.repo.RequestJoin(ctx, grp.ID, requester.ID)
+			if err != nil {
 				t.Fatalf("RequestJoin() error: %v", err)
 			}
 

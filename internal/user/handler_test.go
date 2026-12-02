@@ -250,7 +250,7 @@ func TestSearch_ReturnsMatchingUsers(t *testing.T) {
 
 	token, _ := maker.CreateToken(user1.ID, time.Hour)
 
-	req := makeAuthRequest(t, http.MethodGet, "/api/auth/search?q=ali", user1.ID, token)
+	req := makeAuthRequest(t, http.MethodGet, "/api/auth/search?q=al", user1.ID, token)
 	rec := httptest.NewRecorder()
 	h.Search().ServeHTTP(rec, req)
 
