@@ -91,10 +91,10 @@ func TestRedisPublisher_PublishFailure(t *testing.T) {
 		ClientMsgID:      uuid.New().String(),
 	}
 
-	// Should not panic, should return nil (graceful degradation)
+	// Should not panic, should return ErrRedisClientNotInitialized
 	_, err := pub.Publish(ctx, event)
-	if err != nil {
-		t.Errorf("Expected nil error for nil client, got: %v", err)
+	if err != ErrRedisClientNotInitialized {
+		t.Errorf("Expected ErrRedisClientNotInitialized for nil client, got: %v", err)
 	}
 
 	// Test with closed Redis client
