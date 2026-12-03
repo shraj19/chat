@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"chat-v2/internal/auth"
+	"chat-v2/internal/constants"
 	"chat-v2/internal/dm"
 	"chat-v2/internal/domain"
 	"chat-v2/internal/group"
@@ -235,7 +236,6 @@ type incomingMessage struct {
 	ConversationID   uuid.UUID               `json:"conversation_id"`
 	ConversationType domain.ConversationType `json:"conversation_type"`
 	Content          string                  `json:"content"`
-	Username         string                  `json:"username"`
 	ClientMsgID      string                  `json:"client_id"` // Client-provided ID for deduplication
 }
 
@@ -255,7 +255,7 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 
 	switch msg.Type {
 	case "message":
-		if msg.Content == "" || h.msgService == nil {
+		if strings.TrimSpace(msg.Content) == "" || len(msg.Content) > constants.MaxMessageLength || h.msgService == nil {
 			return
 		}
 		if msg.ClientMsgID == "" {
@@ -268,7 +268,15 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 			return
 		}
 
-		event, err := h.msgService.Send(ctx, client.UserID(), msg.ConversationID, msg.ConversationType, msg.Content, client.Username(), msg.ClientMsgID)
+		event, err := h.msgService.Send(
+			ctx,
+			client.UserID(),
+			msg.ConversationID,
+			msg.ConversationType,
+			msg.Content,
+			client.Username(),
+			msg.ClientMsgID,
+		)
 		if err != nil {
 			switch {
 			case errors.Is(err, message.ErrHashMismatch):

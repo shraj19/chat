@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"chat-v2/internal/constants"
 	"chat-v2/internal/domain"
 	"chat-v2/internal/pkg/logger"
 )
@@ -83,7 +84,8 @@ func (s *Service) Send(
 	targetType domain.ConversationType,
 	content, username, clientMsgID string,
 ) (*domain.MessageEvent, error) {
-	if userID == uuid.Nil || targetID == uuid.Nil || strings.TrimSpace(content) == "" {
+	if userID == uuid.Nil || targetID == uuid.Nil || strings.TrimSpace(content) == "" ||
+		len(content) > constants.MaxMessageLength {
 		return nil, ErrInvalidMessage
 	}
 	if !targetType.IsValid() {

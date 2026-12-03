@@ -11,6 +11,7 @@ import (
 	"chat-v2/internal/constants"
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/pkg/httpx"
+	"chat-v2/internal/pkg/validator"
 	"chat-v2/internal/storage/redis"
 )
 
@@ -47,6 +48,11 @@ func (h *Handler) Request() http.HandlerFunc {
 			default:
 				httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			}
+			return
+		}
+
+		if err := validator.Validate(&body); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 

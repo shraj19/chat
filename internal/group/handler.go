@@ -2,7 +2,9 @@ package group
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -12,6 +14,7 @@ import (
 	"chat-v2/internal/domain/ent"
 	entgroup "chat-v2/internal/domain/ent/group"
 	"chat-v2/internal/pkg/httpx"
+	"chat-v2/internal/pkg/validator"
 )
 
 type Handler struct {
@@ -47,12 +50,21 @@ func (h *Handler) Create() http.HandlerFunc {
 			return
 		}
 
-		if req.Name == "" {
+		if strings.TrimSpace(req.Name) == "" {
 			httpx.WriteError(w, http.StatusBadRequest, "name is required")
 			return
 		}
 
-		groupType := groupTypeFromString(req.Type)
+		if err := validator.Validate(&req); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		groupType, err := groupTypeFromString(req.Type)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 
 		grp, created, err := h.repo.GetOrCreateGroup(r.Context(), req.Name, req.Description, userID, groupType)
 		if err != nil {
@@ -151,12 +163,14 @@ func (h *Handler) GetMessages() http.HandlerFunc {
 	}
 }
 
-func groupTypeFromString(s string) entgroup.Type {
+func groupTypeFromString(s string) (entgroup.Type, error) {
 	switch s {
 	case "public":
-		return entgroup.TypePublic
+		return entgroup.TypePublic, nil
+	case "private", "":
+		return entgroup.TypePrivate, nil
 	default:
-		return entgroup.TypePrivate
+		return "", fmt.Errorf("invalid group type: %s", s)
 	}
 }
 
@@ -341,7 +355,6 @@ func (h *Handler) RejectRequest() http.HandlerFunc {
 		})
 	}
 }
-
 
 // Leave handles POST /api/group/{id}/leave.
 // Returns 403 Forbidden if the group owner attempts to leave without transferring ownership.

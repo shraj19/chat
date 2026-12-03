@@ -71,8 +71,8 @@ func (r *Repository) GetOrCreateGroup(
 	if ownerID == uuid.Nil {
 		return nil, false, ErrInvalidOwnerID
 	}
-	if groupType == "" {
-		groupType = group.TypePrivate
+	if groupType != group.TypePublic && groupType != group.TypePrivate {
+		return nil, false, errors.New("invalid group type")
 	}
 
 	// Check if this owner already has a group with the same name

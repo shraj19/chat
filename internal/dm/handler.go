@@ -11,6 +11,7 @@ import (
 	"chat-v2/internal/domain"
 	"chat-v2/internal/domain/ent"
 	"chat-v2/internal/pkg/httpx"
+	"chat-v2/internal/pkg/validator"
 )
 
 type Handler struct {
@@ -43,6 +44,11 @@ func (h *Handler) Create() http.HandlerFunc {
 			default:
 				httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 			}
+			return
+		}
+
+		if err := validator.Validate(&req); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
