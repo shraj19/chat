@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 
@@ -68,13 +69,14 @@ func NewService(
 }
 
 // requestHash computes a SHA-256 hash of the semantically relevant request
-// fields: conversation identity and message content.
+// fields: conversation identity and message content. The hash is hex-encoded
+// so it is safe to persist in a UTF-8 text column.
 func requestHash(conversationID uuid.UUID, content string) string {
 	h := sha256.New()
 	h.Write([]byte(conversationID.String()))
 	h.Write([]byte(":"))
 	h.Write([]byte(content))
-	return string(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Send validates, authorizes, persists transactionally in PostgreSQL, and publishes a message.
