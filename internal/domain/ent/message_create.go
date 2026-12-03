@@ -4,7 +4,6 @@ package ent
 
 import (
 	"chat-v2/internal/domain/ent/message"
-	"chat-v2/internal/domain/ent/user"
 	"context"
 	"errors"
 	"fmt"
@@ -118,11 +117,6 @@ func (_c *MessageCreate) SetNillableID(v *uuid.UUID) *MessageCreate {
 	return _c
 }
 
-// SetSender sets the "sender" edge to the User entity.
-func (_c *MessageCreate) SetSender(v *User) *MessageCreate {
-	return _c.SetSenderID(v.ID)
-}
-
 // Mutation returns the MessageMutation object of the builder.
 func (_c *MessageCreate) Mutation() *MessageMutation {
 	return _c.mutation
@@ -184,9 +178,6 @@ func (_c *MessageCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Message.created_at"`)}
 	}
-	if len(_c.mutation.SenderIDs()) == 0 {
-		return &ValidationError{Name: "sender", err: errors.New(`ent: missing required edge "Message.sender"`)}
-	}
 	return nil
 }
 
@@ -230,6 +221,10 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 		_spec.SetField(message.FieldGroupID, field.TypeUUID, value)
 		_node.GroupID = &value
 	}
+	if value, ok := _c.mutation.SenderID(); ok {
+		_spec.SetField(message.FieldSenderID, field.TypeUUID, value)
+		_node.SenderID = value
+	}
 	if value, ok := _c.mutation.ClientMsgID(); ok {
 		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
 		_node.ClientMsgID = &value
@@ -245,23 +240,6 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(message.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
-	}
-	if nodes := _c.mutation.SenderIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.SenderTable,
-			Columns: []string{message.SenderColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_node.SenderID = nodes[0]
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }

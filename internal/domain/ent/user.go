@@ -43,10 +43,6 @@ type User struct {
 
 // UserEdges holds the relations/edges for other nodes in the graph.
 type UserEdges struct {
-	// Messages holds the value of the messages edge.
-	Messages []*Message `json:"messages,omitempty"`
-	// Participations holds the value of the participations edge.
-	Participations []*ConversationParticipant `json:"participations,omitempty"`
 	// DmAsUser1 holds the value of the dm_as_user1 edge.
 	DmAsUser1 []*DirectConversation `json:"dm_as_user1,omitempty"`
 	// DmAsUser2 holds the value of the dm_as_user2 edge.
@@ -63,31 +59,13 @@ type UserEdges struct {
 	ReceivedFriendRequests []*FriendRequest `json:"received_friend_requests,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [9]bool
-}
-
-// MessagesOrErr returns the Messages value or an error if the edge
-// was not loaded in eager-loading.
-func (e UserEdges) MessagesOrErr() ([]*Message, error) {
-	if e.loadedTypes[0] {
-		return e.Messages, nil
-	}
-	return nil, &NotLoadedError{edge: "messages"}
-}
-
-// ParticipationsOrErr returns the Participations value or an error if the edge
-// was not loaded in eager-loading.
-func (e UserEdges) ParticipationsOrErr() ([]*ConversationParticipant, error) {
-	if e.loadedTypes[1] {
-		return e.Participations, nil
-	}
-	return nil, &NotLoadedError{edge: "participations"}
+	loadedTypes [7]bool
 }
 
 // DmAsUser1OrErr returns the DmAsUser1 value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) DmAsUser1OrErr() ([]*DirectConversation, error) {
-	if e.loadedTypes[2] {
+	if e.loadedTypes[0] {
 		return e.DmAsUser1, nil
 	}
 	return nil, &NotLoadedError{edge: "dm_as_user1"}
@@ -96,7 +74,7 @@ func (e UserEdges) DmAsUser1OrErr() ([]*DirectConversation, error) {
 // DmAsUser2OrErr returns the DmAsUser2 value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) DmAsUser2OrErr() ([]*DirectConversation, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[1] {
 		return e.DmAsUser2, nil
 	}
 	return nil, &NotLoadedError{edge: "dm_as_user2"}
@@ -105,7 +83,7 @@ func (e UserEdges) DmAsUser2OrErr() ([]*DirectConversation, error) {
 // OwnedGroupsOrErr returns the OwnedGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) OwnedGroupsOrErr() ([]*Group, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[2] {
 		return e.OwnedGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "owned_groups"}
@@ -114,7 +92,7 @@ func (e UserEdges) OwnedGroupsOrErr() ([]*Group, error) {
 // GroupMembershipsOrErr returns the GroupMemberships value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) GroupMembershipsOrErr() ([]*GroupMember, error) {
-	if e.loadedTypes[5] {
+	if e.loadedTypes[3] {
 		return e.GroupMemberships, nil
 	}
 	return nil, &NotLoadedError{edge: "group_memberships"}
@@ -123,7 +101,7 @@ func (e UserEdges) GroupMembershipsOrErr() ([]*GroupMember, error) {
 // GroupJoinRequestsOrErr returns the GroupJoinRequests value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) GroupJoinRequestsOrErr() ([]*GroupJoinRequest, error) {
-	if e.loadedTypes[6] {
+	if e.loadedTypes[4] {
 		return e.GroupJoinRequests, nil
 	}
 	return nil, &NotLoadedError{edge: "group_join_requests"}
@@ -132,7 +110,7 @@ func (e UserEdges) GroupJoinRequestsOrErr() ([]*GroupJoinRequest, error) {
 // SentFriendRequestsOrErr returns the SentFriendRequests value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) SentFriendRequestsOrErr() ([]*FriendRequest, error) {
-	if e.loadedTypes[7] {
+	if e.loadedTypes[5] {
 		return e.SentFriendRequests, nil
 	}
 	return nil, &NotLoadedError{edge: "sent_friend_requests"}
@@ -141,7 +119,7 @@ func (e UserEdges) SentFriendRequestsOrErr() ([]*FriendRequest, error) {
 // ReceivedFriendRequestsOrErr returns the ReceivedFriendRequests value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) ReceivedFriendRequestsOrErr() ([]*FriendRequest, error) {
-	if e.loadedTypes[8] {
+	if e.loadedTypes[6] {
 		return e.ReceivedFriendRequests, nil
 	}
 	return nil, &NotLoadedError{edge: "received_friend_requests"}
@@ -246,16 +224,6 @@ func (_m *User) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *User) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
-}
-
-// QueryMessages queries the "messages" edge of the User entity.
-func (_m *User) QueryMessages() *MessageQuery {
-	return NewUserClient(_m.config).QueryMessages(_m)
-}
-
-// QueryParticipations queries the "participations" edge of the User entity.
-func (_m *User) QueryParticipations() *ConversationParticipantQuery {
-	return NewUserClient(_m.config).QueryParticipations(_m)
 }
 
 // QueryDmAsUser1 queries the "dm_as_user1" edge of the User entity.

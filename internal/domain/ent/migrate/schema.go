@@ -9,70 +9,6 @@ import (
 )
 
 var (
-	// ConversationsColumns holds the columns for the "conversations" table.
-	ConversationsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeUUID},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"group", "private"}, Default: "group"},
-		{Name: "title", Type: field.TypeString, Nullable: true},
-		{Name: "display_name", Type: field.TypeString, Nullable: true},
-		{Name: "canonical_name", Type: field.TypeString, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime},
-	}
-	// ConversationsTable holds the schema information for the "conversations" table.
-	ConversationsTable = &schema.Table{
-		Name:       "conversations",
-		Columns:    ConversationsColumns,
-		PrimaryKey: []*schema.Column{ConversationsColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "conversation_canonical_name",
-				Unique:  true,
-				Columns: []*schema.Column{ConversationsColumns[4]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "type = 'private'",
-				},
-			},
-		},
-	}
-	// ConversationParticipantsColumns holds the columns for the "conversation_participants" table.
-	ConversationParticipantsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeUUID},
-		{Name: "created_at", Type: field.TypeTime},
-		{Name: "conversation_id", Type: field.TypeUUID},
-		{Name: "user_id", Type: field.TypeUUID},
-	}
-	// ConversationParticipantsTable holds the schema information for the "conversation_participants" table.
-	ConversationParticipantsTable = &schema.Table{
-		Name:       "conversation_participants",
-		Columns:    ConversationParticipantsColumns,
-		PrimaryKey: []*schema.Column{ConversationParticipantsColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "conversation_participants_conversations_participants",
-				Columns:    []*schema.Column{ConversationParticipantsColumns[2]},
-				RefColumns: []*schema.Column{ConversationsColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-			{
-				Symbol:     "conversation_participants_users_participations",
-				Columns:    []*schema.Column{ConversationParticipantsColumns[3]},
-				RefColumns: []*schema.Column{UsersColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-		},
-		Indexes: []*schema.Index{
-			{
-				Name:    "conversationparticipant_conversation_id_user_id",
-				Unique:  true,
-				Columns: []*schema.Column{ConversationParticipantsColumns[2], ConversationParticipantsColumns[3]},
-			},
-			{
-				Name:    "conversationparticipant_user_id",
-				Unique:  false,
-				Columns: []*schema.Column{ConversationParticipantsColumns[3]},
-			},
-		},
-	}
 	// DirectConversationsColumns holds the columns for the "direct_conversations" table.
 	DirectConversationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -321,33 +257,25 @@ var (
 		{Name: "id", Type: field.TypeUUID},
 		{Name: "dm_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "group_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "sender_id", Type: field.TypeUUID},
 		{Name: "client_msg_id", Type: field.TypeString, Nullable: true},
 		{Name: "request_hash", Type: field.TypeString, Nullable: true},
 		{Name: "content", Type: field.TypeString},
 		{Name: "created_at", Type: field.TypeTime},
-		{Name: "sender_id", Type: field.TypeUUID},
 	}
 	// MessagesTable holds the schema information for the "messages" table.
 	MessagesTable = &schema.Table{
 		Name:       "messages",
 		Columns:    MessagesColumns,
 		PrimaryKey: []*schema.Column{MessagesColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "messages_users_messages",
-				Columns:    []*schema.Column{MessagesColumns[7]},
-				RefColumns: []*schema.Column{UsersColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-		},
 		Indexes: []*schema.Index{
 			{
 				Name:    "message_dm_id_created_at_id",
 				Unique:  false,
-				Columns: []*schema.Column{MessagesColumns[1], MessagesColumns[6], MessagesColumns[0]},
+				Columns: []*schema.Column{MessagesColumns[1], MessagesColumns[7], MessagesColumns[0]},
 				Annotation: &entsql.IndexAnnotation{
 					DescColumns: map[string]bool{
-						MessagesColumns[6].Name: true,
+						MessagesColumns[7].Name: true,
 
 						MessagesColumns[0].Name: true,
 					},
@@ -357,10 +285,10 @@ var (
 			{
 				Name:    "message_group_id_created_at_id",
 				Unique:  false,
-				Columns: []*schema.Column{MessagesColumns[2], MessagesColumns[6], MessagesColumns[0]},
+				Columns: []*schema.Column{MessagesColumns[2], MessagesColumns[7], MessagesColumns[0]},
 				Annotation: &entsql.IndexAnnotation{
 					DescColumns: map[string]bool{
-						MessagesColumns[6].Name: true,
+						MessagesColumns[7].Name: true,
 
 						MessagesColumns[0].Name: true,
 					},
@@ -370,7 +298,7 @@ var (
 			{
 				Name:    "message_sender_id_client_msg_id",
 				Unique:  true,
-				Columns: []*schema.Column{MessagesColumns[7], MessagesColumns[3]},
+				Columns: []*schema.Column{MessagesColumns[3], MessagesColumns[4]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "client_msg_id IS NOT NULL",
 				},
@@ -409,8 +337,6 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
-		ConversationsTable,
-		ConversationParticipantsTable,
 		DirectConversationsTable,
 		FriendRequestsTable,
 		GroupsTable,
@@ -422,8 +348,6 @@ var (
 )
 
 func init() {
-	ConversationParticipantsTable.ForeignKeys[0].RefTable = ConversationsTable
-	ConversationParticipantsTable.ForeignKeys[1].RefTable = UsersTable
 	DirectConversationsTable.ForeignKeys[0].RefTable = UsersTable
 	DirectConversationsTable.ForeignKeys[1].RefTable = UsersTable
 	FriendRequestsTable.ForeignKeys[0].RefTable = UsersTable
@@ -433,7 +357,6 @@ func init() {
 	GroupJoinRequestsTable.ForeignKeys[1].RefTable = UsersTable
 	GroupMembersTable.ForeignKeys[0].RefTable = GroupsTable
 	GroupMembersTable.ForeignKeys[1].RefTable = UsersTable
-	MessagesTable.ForeignKeys[0].RefTable = UsersTable
 	MessagesTable.Annotation = &entsql.Annotation{}
 	MessagesTable.Annotation.Checks = map[string]string{
 		"chk_message_target": "(dm_id IS NOT NULL AND group_id IS NULL) OR (dm_id IS NULL AND group_id IS NOT NULL)",

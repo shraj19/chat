@@ -42,10 +42,6 @@ func (User) Fields() []ent.Field {
 // Edges of the User.
 func (User) Edges() []ent.Edge {
 	return []ent.Edge{
-		// Legacy edges (keep for now, will remove later)
-		edge.To("messages", Message.Type),
-		edge.To("participations", ConversationParticipant.Type),
-
 		// Direct conversations (1:1 chats)
 		edge.To("dm_as_user1", DirectConversation.Type),
 		edge.To("dm_as_user2", DirectConversation.Type),

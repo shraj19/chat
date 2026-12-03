@@ -5,7 +5,6 @@ package ent
 import (
 	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
-	"chat-v2/internal/domain/ent/user"
 	"context"
 	"errors"
 	"fmt"
@@ -137,20 +136,9 @@ func (_u *MessageUpdate) SetNillableContent(v *string) *MessageUpdate {
 	return _u
 }
 
-// SetSender sets the "sender" edge to the User entity.
-func (_u *MessageUpdate) SetSender(v *User) *MessageUpdate {
-	return _u.SetSenderID(v.ID)
-}
-
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdate) Mutation() *MessageMutation {
 	return _u.mutation
-}
-
-// ClearSender clears the "sender" edge to the User entity.
-func (_u *MessageUpdate) ClearSender() *MessageUpdate {
-	_u.mutation.ClearSender()
-	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -187,9 +175,6 @@ func (_u *MessageUpdate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Message.content": %w`, err)}
 		}
 	}
-	if _u.mutation.SenderCleared() && len(_u.mutation.SenderIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Message.sender"`)
-	}
 	return nil
 }
 
@@ -217,6 +202,9 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(message.FieldGroupID, field.TypeUUID)
 	}
+	if value, ok := _u.mutation.SenderID(); ok {
+		_spec.SetField(message.FieldSenderID, field.TypeUUID, value)
+	}
 	if value, ok := _u.mutation.ClientMsgID(); ok {
 		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
 	}
@@ -231,35 +219,6 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(message.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.SenderCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.SenderTable,
-			Columns: []string{message.SenderColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.SenderIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.SenderTable,
-			Columns: []string{message.SenderColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -389,20 +348,9 @@ func (_u *MessageUpdateOne) SetNillableContent(v *string) *MessageUpdateOne {
 	return _u
 }
 
-// SetSender sets the "sender" edge to the User entity.
-func (_u *MessageUpdateOne) SetSender(v *User) *MessageUpdateOne {
-	return _u.SetSenderID(v.ID)
-}
-
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdateOne) Mutation() *MessageMutation {
 	return _u.mutation
-}
-
-// ClearSender clears the "sender" edge to the User entity.
-func (_u *MessageUpdateOne) ClearSender() *MessageUpdateOne {
-	_u.mutation.ClearSender()
-	return _u
 }
 
 // Where appends a list predicates to the MessageUpdate builder.
@@ -452,9 +400,6 @@ func (_u *MessageUpdateOne) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Message.content": %w`, err)}
 		}
 	}
-	if _u.mutation.SenderCleared() && len(_u.mutation.SenderIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Message.sender"`)
-	}
 	return nil
 }
 
@@ -499,6 +444,9 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(message.FieldGroupID, field.TypeUUID)
 	}
+	if value, ok := _u.mutation.SenderID(); ok {
+		_spec.SetField(message.FieldSenderID, field.TypeUUID, value)
+	}
 	if value, ok := _u.mutation.ClientMsgID(); ok {
 		_spec.SetField(message.FieldClientMsgID, field.TypeString, value)
 	}
@@ -513,35 +461,6 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(message.FieldContent, field.TypeString, value)
-	}
-	if _u.mutation.SenderCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.SenderTable,
-			Columns: []string{message.SenderColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.SenderIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   message.SenderTable,
-			Columns: []string{message.SenderColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &Message{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/google/uuid"
 )
 
@@ -29,17 +28,8 @@ const (
 	FieldContent = "content"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
-	// EdgeSender holds the string denoting the sender edge name in mutations.
-	EdgeSender = "sender"
 	// Table holds the table name of the message in the database.
 	Table = "messages"
-	// SenderTable is the table that holds the sender relation/edge.
-	SenderTable = "messages"
-	// SenderInverseTable is the table name for the User entity.
-	// It exists in this package in order to avoid circular dependency with the "user" package.
-	SenderInverseTable = "users"
-	// SenderColumn is the table column denoting the sender relation/edge.
-	SenderColumn = "sender_id"
 )
 
 // Columns holds all SQL columns for message fields.
@@ -114,18 +104,4 @@ func ByContent(opts ...sql.OrderTermOption) OrderOption {
 // ByCreatedAt orders the results by the created_at field.
 func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
-}
-
-// BySenderField orders the results by sender field.
-func BySenderField(field string, opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newSenderStep(), sql.OrderByField(field, opts...))
-	}
-}
-func newSenderStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(SenderInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, SenderTable, SenderColumn),
-	)
 }

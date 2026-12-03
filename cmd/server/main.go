@@ -126,7 +126,7 @@ func main() {
 	dmHandler := dm.NewHandler(dmRepo, msgRepo)
 	groupHandler := group.NewHandler(groupRepo, msgRepo)
 
-	// Friend handler (ent-only, no MongoDB dependency)
+	// Friend handler (ent-only)
 	friendHandler := friend.NewHandler(friendRepo)
 
 	// Setup routes

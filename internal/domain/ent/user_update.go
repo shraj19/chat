@@ -3,13 +3,11 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversationparticipant"
 	"chat-v2/internal/domain/ent/directconversation"
 	"chat-v2/internal/domain/ent/friendrequest"
 	"chat-v2/internal/domain/ent/group"
 	"chat-v2/internal/domain/ent/groupjoinrequest"
 	"chat-v2/internal/domain/ent/groupmember"
-	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/predicate"
 	"chat-v2/internal/domain/ent/user"
 	"context"
@@ -148,36 +146,6 @@ func (_u *UserUpdate) ClearVisibility() *UserUpdate {
 	return _u
 }
 
-// AddMessageIDs adds the "messages" edge to the Message entity by IDs.
-func (_u *UserUpdate) AddMessageIDs(ids ...uuid.UUID) *UserUpdate {
-	_u.mutation.AddMessageIDs(ids...)
-	return _u
-}
-
-// AddMessages adds the "messages" edges to the Message entity.
-func (_u *UserUpdate) AddMessages(v ...*Message) *UserUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddMessageIDs(ids...)
-}
-
-// AddParticipationIDs adds the "participations" edge to the ConversationParticipant entity by IDs.
-func (_u *UserUpdate) AddParticipationIDs(ids ...uuid.UUID) *UserUpdate {
-	_u.mutation.AddParticipationIDs(ids...)
-	return _u
-}
-
-// AddParticipations adds the "participations" edges to the ConversationParticipant entity.
-func (_u *UserUpdate) AddParticipations(v ...*ConversationParticipant) *UserUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddParticipationIDs(ids...)
-}
-
 // AddDmAsUser1IDs adds the "dm_as_user1" edge to the DirectConversation entity by IDs.
 func (_u *UserUpdate) AddDmAsUser1IDs(ids ...uuid.UUID) *UserUpdate {
 	_u.mutation.AddDmAsUser1IDs(ids...)
@@ -286,48 +254,6 @@ func (_u *UserUpdate) AddReceivedFriendRequests(v ...*FriendRequest) *UserUpdate
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdate) Mutation() *UserMutation {
 	return _u.mutation
-}
-
-// ClearMessages clears all "messages" edges to the Message entity.
-func (_u *UserUpdate) ClearMessages() *UserUpdate {
-	_u.mutation.ClearMessages()
-	return _u
-}
-
-// RemoveMessageIDs removes the "messages" edge to Message entities by IDs.
-func (_u *UserUpdate) RemoveMessageIDs(ids ...uuid.UUID) *UserUpdate {
-	_u.mutation.RemoveMessageIDs(ids...)
-	return _u
-}
-
-// RemoveMessages removes "messages" edges to Message entities.
-func (_u *UserUpdate) RemoveMessages(v ...*Message) *UserUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveMessageIDs(ids...)
-}
-
-// ClearParticipations clears all "participations" edges to the ConversationParticipant entity.
-func (_u *UserUpdate) ClearParticipations() *UserUpdate {
-	_u.mutation.ClearParticipations()
-	return _u
-}
-
-// RemoveParticipationIDs removes the "participations" edge to ConversationParticipant entities by IDs.
-func (_u *UserUpdate) RemoveParticipationIDs(ids ...uuid.UUID) *UserUpdate {
-	_u.mutation.RemoveParticipationIDs(ids...)
-	return _u
-}
-
-// RemoveParticipations removes "participations" edges to ConversationParticipant entities.
-func (_u *UserUpdate) RemoveParticipations(v ...*ConversationParticipant) *UserUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveParticipationIDs(ids...)
 }
 
 // ClearDmAsUser1 clears all "dm_as_user1" edges to the DirectConversation entity.
@@ -578,96 +504,6 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VisibilityCleared() {
 		_spec.ClearField(user.FieldVisibility, field.TypeJSON)
-	}
-	if _u.mutation.MessagesCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedMessagesIDs(); len(nodes) > 0 && !_u.mutation.MessagesCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.MessagesIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.ParticipationsCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedParticipationsIDs(); len(nodes) > 0 && !_u.mutation.ParticipationsCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ParticipationsIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.DmAsUser1Cleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1116,36 +952,6 @@ func (_u *UserUpdateOne) ClearVisibility() *UserUpdateOne {
 	return _u
 }
 
-// AddMessageIDs adds the "messages" edge to the Message entity by IDs.
-func (_u *UserUpdateOne) AddMessageIDs(ids ...uuid.UUID) *UserUpdateOne {
-	_u.mutation.AddMessageIDs(ids...)
-	return _u
-}
-
-// AddMessages adds the "messages" edges to the Message entity.
-func (_u *UserUpdateOne) AddMessages(v ...*Message) *UserUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddMessageIDs(ids...)
-}
-
-// AddParticipationIDs adds the "participations" edge to the ConversationParticipant entity by IDs.
-func (_u *UserUpdateOne) AddParticipationIDs(ids ...uuid.UUID) *UserUpdateOne {
-	_u.mutation.AddParticipationIDs(ids...)
-	return _u
-}
-
-// AddParticipations adds the "participations" edges to the ConversationParticipant entity.
-func (_u *UserUpdateOne) AddParticipations(v ...*ConversationParticipant) *UserUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddParticipationIDs(ids...)
-}
-
 // AddDmAsUser1IDs adds the "dm_as_user1" edge to the DirectConversation entity by IDs.
 func (_u *UserUpdateOne) AddDmAsUser1IDs(ids ...uuid.UUID) *UserUpdateOne {
 	_u.mutation.AddDmAsUser1IDs(ids...)
@@ -1254,48 +1060,6 @@ func (_u *UserUpdateOne) AddReceivedFriendRequests(v ...*FriendRequest) *UserUpd
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdateOne) Mutation() *UserMutation {
 	return _u.mutation
-}
-
-// ClearMessages clears all "messages" edges to the Message entity.
-func (_u *UserUpdateOne) ClearMessages() *UserUpdateOne {
-	_u.mutation.ClearMessages()
-	return _u
-}
-
-// RemoveMessageIDs removes the "messages" edge to Message entities by IDs.
-func (_u *UserUpdateOne) RemoveMessageIDs(ids ...uuid.UUID) *UserUpdateOne {
-	_u.mutation.RemoveMessageIDs(ids...)
-	return _u
-}
-
-// RemoveMessages removes "messages" edges to Message entities.
-func (_u *UserUpdateOne) RemoveMessages(v ...*Message) *UserUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveMessageIDs(ids...)
-}
-
-// ClearParticipations clears all "participations" edges to the ConversationParticipant entity.
-func (_u *UserUpdateOne) ClearParticipations() *UserUpdateOne {
-	_u.mutation.ClearParticipations()
-	return _u
-}
-
-// RemoveParticipationIDs removes the "participations" edge to ConversationParticipant entities by IDs.
-func (_u *UserUpdateOne) RemoveParticipationIDs(ids ...uuid.UUID) *UserUpdateOne {
-	_u.mutation.RemoveParticipationIDs(ids...)
-	return _u
-}
-
-// RemoveParticipations removes "participations" edges to ConversationParticipant entities.
-func (_u *UserUpdateOne) RemoveParticipations(v ...*ConversationParticipant) *UserUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveParticipationIDs(ids...)
 }
 
 // ClearDmAsUser1 clears all "dm_as_user1" edges to the DirectConversation entity.
@@ -1576,96 +1340,6 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if _u.mutation.VisibilityCleared() {
 		_spec.ClearField(user.FieldVisibility, field.TypeJSON)
-	}
-	if _u.mutation.MessagesCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedMessagesIDs(); len(nodes) > 0 && !_u.mutation.MessagesCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.MessagesIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.ParticipationsCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedParticipationsIDs(); len(nodes) > 0 && !_u.mutation.ParticipationsCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ParticipationsIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.DmAsUser1Cleared() {
 		edge := &sqlgraph.EdgeSpec{

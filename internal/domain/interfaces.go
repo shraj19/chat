@@ -55,63 +55,11 @@ type UserStore interface {
 }
 
 // -----------------------------------------------------------------------------
-// Conversation
-// -----------------------------------------------------------------------------
-
-// ConversationReader provides read operations for conversations.
-type ConversationReader interface {
-	GetByID(ctx context.Context, id uuid.UUID) (*ent.Conversation, error)
-	GetByCanonicalName(ctx context.Context, canonicalName string) (*ent.Conversation, error)
-	GetByUserID(ctx context.Context, userID uuid.UUID) ([]*ent.Conversation, error)
-}
-
-// ConversationWriter provides write operations for conversations.
-type ConversationWriter interface {
-	Create(ctx context.Context, convType, title, displayName, canonicalName string) (*ent.Conversation, error)
-	CreateWithParticipants(ctx context.Context, convType, title, displayName, canonicalName string, usernames []string) (*ent.Conversation, error)
-}
-
-// ConversationStore combines read and write operations for conversations.
-type ConversationStore interface {
-	ConversationReader
-	ConversationWriter
-}
-
-// -----------------------------------------------------------------------------
-// Participants
-// -----------------------------------------------------------------------------
-
-// ParticipantReader provides read operations for conversation participants.
-type ParticipantReader interface {
-	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
-	GetParticipants(ctx context.Context, conversationID uuid.UUID) ([]uuid.UUID, error)
-	GetFriends(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
-}
-
-// ParticipantWriter provides write operations for conversation participants.
-type ParticipantWriter interface {
-	AddParticipant(ctx context.Context, conversationID, userID uuid.UUID) error
-	RemoveParticipant(ctx context.Context, conversationID, userID uuid.UUID) error
-}
-
-// ParticipantStore combines read and write operations for participants.
-type ParticipantStore interface {
-	ParticipantReader
-	ParticipantWriter
-}
-
-// ParticipantChecker is a minimal interface for checking participation.
-// Use this when you only need to verify membership (e.g., in caches, middleware).
-type ParticipantChecker interface {
-	IsParticipant(ctx context.Context, conversationID, userID uuid.UUID) (bool, error)
-}
-
-// -----------------------------------------------------------------------------
 // Messages
 // -----------------------------------------------------------------------------
 
 // Message is a domain type for messages (decoupled from storage).
-// Only SenderID is persisted in MongoDB; SenderUsername is hydrated at read/delivery time.
+// Only SenderID is persisted; SenderUsername is hydrated at read/delivery time.
 type Message struct {
 	ID             string     `json:"id"`
 	DMID           *uuid.UUID `json:"dm_id,omitempty"`
@@ -163,7 +111,7 @@ type MessagePage struct {
 }
 
 // MessageRepository defines message storage operations.
-// Implemented by MongoDB (primary) or any other store.
+// Implemented by PostgresRepository (primary) or any other store.
 type MessageRepository interface {
 	// Create inserts a new message. Exactly one of DMID or GroupID must be set.
 	Create(ctx context.Context, msg *Message) error
@@ -179,33 +127,6 @@ type MessageRepository interface {
 
 	// GetLatestByGroupID returns the most recent message for a group, or (nil, nil) if empty.
 	GetLatestByGroupID(ctx context.Context, groupID uuid.UUID) (*Message, error)
-}
-
-// Legacy interfaces for old Ent-based message store (to be removed)
-// MessageReader provides read operations for messages.
-type MessageReader interface {
-	GetByID(ctx context.Context, id uuid.UUID) (*ent.Message, error)
-}
-
-// MessageWriter provides write operations for messages.
-type MessageWriter interface {
-	Create(ctx context.Context, conversationID, senderID uuid.UUID, content string) (*ent.Message, error)
-}
-
-// MessageStore combines read and write operations for messages.
-type MessageStore interface {
-	MessageReader
-	MessageWriter
-}
-
-// -----------------------------------------------------------------------------
-// Presence
-// -----------------------------------------------------------------------------
-
-// PresenceTracker tracks user online/offline status.
-type PresenceTracker interface {
-	Update(ctx context.Context, userID uuid.UUID) error
-	GetBulk(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // -----------------------------------------------------------------------------

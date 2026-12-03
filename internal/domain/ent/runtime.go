@@ -3,8 +3,6 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversation"
-	"chat-v2/internal/domain/ent/conversationparticipant"
 	"chat-v2/internal/domain/ent/directconversation"
 	"chat-v2/internal/domain/ent/friendrequest"
 	"chat-v2/internal/domain/ent/group"
@@ -22,26 +20,6 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
-	conversationFields := schema.Conversation{}.Fields()
-	_ = conversationFields
-	// conversationDescCreatedAt is the schema descriptor for created_at field.
-	conversationDescCreatedAt := conversationFields[5].Descriptor()
-	// conversation.DefaultCreatedAt holds the default value on creation for the created_at field.
-	conversation.DefaultCreatedAt = conversationDescCreatedAt.Default.(func() time.Time)
-	// conversationDescID is the schema descriptor for id field.
-	conversationDescID := conversationFields[0].Descriptor()
-	// conversation.DefaultID holds the default value on creation for the id field.
-	conversation.DefaultID = conversationDescID.Default.(func() uuid.UUID)
-	conversationparticipantFields := schema.ConversationParticipant{}.Fields()
-	_ = conversationparticipantFields
-	// conversationparticipantDescCreatedAt is the schema descriptor for created_at field.
-	conversationparticipantDescCreatedAt := conversationparticipantFields[3].Descriptor()
-	// conversationparticipant.DefaultCreatedAt holds the default value on creation for the created_at field.
-	conversationparticipant.DefaultCreatedAt = conversationparticipantDescCreatedAt.Default.(func() time.Time)
-	// conversationparticipantDescID is the schema descriptor for id field.
-	conversationparticipantDescID := conversationparticipantFields[0].Descriptor()
-	// conversationparticipant.DefaultID holds the default value on creation for the id field.
-	conversationparticipant.DefaultID = conversationparticipantDescID.Default.(func() uuid.UUID)
 	directconversationFields := schema.DirectConversation{}.Fields()
 	_ = directconversationFields
 	// directconversationDescConvertedToDm is the schema descriptor for converted_to_dm field.

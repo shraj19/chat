@@ -6,12 +6,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// Conversation is the predicate function for conversation builders.
-type Conversation func(*sql.Selector)
-
-// ConversationParticipant is the predicate function for conversationparticipant builders.
-type ConversationParticipant func(*sql.Selector)
-
 // DirectConversation is the predicate function for directconversation builders.
 type DirectConversation func(*sql.Selector)
 

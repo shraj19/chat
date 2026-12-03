@@ -11,8 +11,6 @@ import (
 
 	"chat-v2/internal/domain/ent/migrate"
 
-	"chat-v2/internal/domain/ent/conversation"
-	"chat-v2/internal/domain/ent/conversationparticipant"
 	"chat-v2/internal/domain/ent/directconversation"
 	"chat-v2/internal/domain/ent/friendrequest"
 	"chat-v2/internal/domain/ent/group"
@@ -33,10 +31,6 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
-	// Conversation is the client for interacting with the Conversation builders.
-	Conversation *ConversationClient
-	// ConversationParticipant is the client for interacting with the ConversationParticipant builders.
-	ConversationParticipant *ConversationParticipantClient
 	// DirectConversation is the client for interacting with the DirectConversation builders.
 	DirectConversation *DirectConversationClient
 	// FriendRequest is the client for interacting with the FriendRequest builders.
@@ -62,8 +56,6 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
-	c.Conversation = NewConversationClient(c.config)
-	c.ConversationParticipant = NewConversationParticipantClient(c.config)
 	c.DirectConversation = NewDirectConversationClient(c.config)
 	c.FriendRequest = NewFriendRequestClient(c.config)
 	c.Group = NewGroupClient(c.config)
@@ -161,17 +153,15 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                     ctx,
-		config:                  cfg,
-		Conversation:            NewConversationClient(cfg),
-		ConversationParticipant: NewConversationParticipantClient(cfg),
-		DirectConversation:      NewDirectConversationClient(cfg),
-		FriendRequest:           NewFriendRequestClient(cfg),
-		Group:                   NewGroupClient(cfg),
-		GroupJoinRequest:        NewGroupJoinRequestClient(cfg),
-		GroupMember:             NewGroupMemberClient(cfg),
-		Message:                 NewMessageClient(cfg),
-		User:                    NewUserClient(cfg),
+		ctx:                ctx,
+		config:             cfg,
+		DirectConversation: NewDirectConversationClient(cfg),
+		FriendRequest:      NewFriendRequestClient(cfg),
+		Group:              NewGroupClient(cfg),
+		GroupJoinRequest:   NewGroupJoinRequestClient(cfg),
+		GroupMember:        NewGroupMemberClient(cfg),
+		Message:            NewMessageClient(cfg),
+		User:               NewUserClient(cfg),
 	}, nil
 }
 
@@ -189,24 +179,22 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                     ctx,
-		config:                  cfg,
-		Conversation:            NewConversationClient(cfg),
-		ConversationParticipant: NewConversationParticipantClient(cfg),
-		DirectConversation:      NewDirectConversationClient(cfg),
-		FriendRequest:           NewFriendRequestClient(cfg),
-		Group:                   NewGroupClient(cfg),
-		GroupJoinRequest:        NewGroupJoinRequestClient(cfg),
-		GroupMember:             NewGroupMemberClient(cfg),
-		Message:                 NewMessageClient(cfg),
-		User:                    NewUserClient(cfg),
+		ctx:                ctx,
+		config:             cfg,
+		DirectConversation: NewDirectConversationClient(cfg),
+		FriendRequest:      NewFriendRequestClient(cfg),
+		Group:              NewGroupClient(cfg),
+		GroupJoinRequest:   NewGroupJoinRequestClient(cfg),
+		GroupMember:        NewGroupMemberClient(cfg),
+		Message:            NewMessageClient(cfg),
+		User:               NewUserClient(cfg),
 	}, nil
 }
 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		Conversation.
+//		DirectConversation.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -229,8 +217,8 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.Conversation, c.ConversationParticipant, c.DirectConversation,
-		c.FriendRequest, c.Group, c.GroupJoinRequest, c.GroupMember, c.Message, c.User,
+		c.DirectConversation, c.FriendRequest, c.Group, c.GroupJoinRequest,
+		c.GroupMember, c.Message, c.User,
 	} {
 		n.Use(hooks...)
 	}
@@ -240,8 +228,8 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.Conversation, c.ConversationParticipant, c.DirectConversation,
-		c.FriendRequest, c.Group, c.GroupJoinRequest, c.GroupMember, c.Message, c.User,
+		c.DirectConversation, c.FriendRequest, c.Group, c.GroupJoinRequest,
+		c.GroupMember, c.Message, c.User,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -250,10 +238,6 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
-	case *ConversationMutation:
-		return c.Conversation.mutate(ctx, m)
-	case *ConversationParticipantMutation:
-		return c.ConversationParticipant.mutate(ctx, m)
 	case *DirectConversationMutation:
 		return c.DirectConversation.mutate(ctx, m)
 	case *FriendRequestMutation:
@@ -270,320 +254,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.User.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
-	}
-}
-
-// ConversationClient is a client for the Conversation schema.
-type ConversationClient struct {
-	config
-}
-
-// NewConversationClient returns a client for the Conversation from the given config.
-func NewConversationClient(c config) *ConversationClient {
-	return &ConversationClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `conversation.Hooks(f(g(h())))`.
-func (c *ConversationClient) Use(hooks ...Hook) {
-	c.hooks.Conversation = append(c.hooks.Conversation, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `conversation.Intercept(f(g(h())))`.
-func (c *ConversationClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Conversation = append(c.inters.Conversation, interceptors...)
-}
-
-// Create returns a builder for creating a Conversation entity.
-func (c *ConversationClient) Create() *ConversationCreate {
-	mutation := newConversationMutation(c.config, OpCreate)
-	return &ConversationCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of Conversation entities.
-func (c *ConversationClient) CreateBulk(builders ...*ConversationCreate) *ConversationCreateBulk {
-	return &ConversationCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *ConversationClient) MapCreateBulk(slice any, setFunc func(*ConversationCreate, int)) *ConversationCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &ConversationCreateBulk{err: fmt.Errorf("calling to ConversationClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*ConversationCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &ConversationCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for Conversation.
-func (c *ConversationClient) Update() *ConversationUpdate {
-	mutation := newConversationMutation(c.config, OpUpdate)
-	return &ConversationUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *ConversationClient) UpdateOne(_m *Conversation) *ConversationUpdateOne {
-	mutation := newConversationMutation(c.config, OpUpdateOne, withConversation(_m))
-	return &ConversationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *ConversationClient) UpdateOneID(id uuid.UUID) *ConversationUpdateOne {
-	mutation := newConversationMutation(c.config, OpUpdateOne, withConversationID(id))
-	return &ConversationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for Conversation.
-func (c *ConversationClient) Delete() *ConversationDelete {
-	mutation := newConversationMutation(c.config, OpDelete)
-	return &ConversationDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *ConversationClient) DeleteOne(_m *Conversation) *ConversationDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *ConversationClient) DeleteOneID(id uuid.UUID) *ConversationDeleteOne {
-	builder := c.Delete().Where(conversation.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &ConversationDeleteOne{builder}
-}
-
-// Query returns a query builder for Conversation.
-func (c *ConversationClient) Query() *ConversationQuery {
-	return &ConversationQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeConversation},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a Conversation entity by its id.
-func (c *ConversationClient) Get(ctx context.Context, id uuid.UUID) (*Conversation, error) {
-	return c.Query().Where(conversation.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *ConversationClient) GetX(ctx context.Context, id uuid.UUID) *Conversation {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// QueryParticipants queries the participants edge of a Conversation.
-func (c *ConversationClient) QueryParticipants(_m *Conversation) *ConversationParticipantQuery {
-	query := (&ConversationParticipantClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(conversation.Table, conversation.FieldID, id),
-			sqlgraph.To(conversationparticipant.Table, conversationparticipant.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, conversation.ParticipantsTable, conversation.ParticipantsColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// Hooks returns the client hooks.
-func (c *ConversationClient) Hooks() []Hook {
-	return c.hooks.Conversation
-}
-
-// Interceptors returns the client interceptors.
-func (c *ConversationClient) Interceptors() []Interceptor {
-	return c.inters.Conversation
-}
-
-func (c *ConversationClient) mutate(ctx context.Context, m *ConversationMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&ConversationCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&ConversationUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&ConversationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&ConversationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown Conversation mutation op: %q", m.Op())
-	}
-}
-
-// ConversationParticipantClient is a client for the ConversationParticipant schema.
-type ConversationParticipantClient struct {
-	config
-}
-
-// NewConversationParticipantClient returns a client for the ConversationParticipant from the given config.
-func NewConversationParticipantClient(c config) *ConversationParticipantClient {
-	return &ConversationParticipantClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `conversationparticipant.Hooks(f(g(h())))`.
-func (c *ConversationParticipantClient) Use(hooks ...Hook) {
-	c.hooks.ConversationParticipant = append(c.hooks.ConversationParticipant, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `conversationparticipant.Intercept(f(g(h())))`.
-func (c *ConversationParticipantClient) Intercept(interceptors ...Interceptor) {
-	c.inters.ConversationParticipant = append(c.inters.ConversationParticipant, interceptors...)
-}
-
-// Create returns a builder for creating a ConversationParticipant entity.
-func (c *ConversationParticipantClient) Create() *ConversationParticipantCreate {
-	mutation := newConversationParticipantMutation(c.config, OpCreate)
-	return &ConversationParticipantCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of ConversationParticipant entities.
-func (c *ConversationParticipantClient) CreateBulk(builders ...*ConversationParticipantCreate) *ConversationParticipantCreateBulk {
-	return &ConversationParticipantCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *ConversationParticipantClient) MapCreateBulk(slice any, setFunc func(*ConversationParticipantCreate, int)) *ConversationParticipantCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &ConversationParticipantCreateBulk{err: fmt.Errorf("calling to ConversationParticipantClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*ConversationParticipantCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &ConversationParticipantCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for ConversationParticipant.
-func (c *ConversationParticipantClient) Update() *ConversationParticipantUpdate {
-	mutation := newConversationParticipantMutation(c.config, OpUpdate)
-	return &ConversationParticipantUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *ConversationParticipantClient) UpdateOne(_m *ConversationParticipant) *ConversationParticipantUpdateOne {
-	mutation := newConversationParticipantMutation(c.config, OpUpdateOne, withConversationParticipant(_m))
-	return &ConversationParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *ConversationParticipantClient) UpdateOneID(id uuid.UUID) *ConversationParticipantUpdateOne {
-	mutation := newConversationParticipantMutation(c.config, OpUpdateOne, withConversationParticipantID(id))
-	return &ConversationParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for ConversationParticipant.
-func (c *ConversationParticipantClient) Delete() *ConversationParticipantDelete {
-	mutation := newConversationParticipantMutation(c.config, OpDelete)
-	return &ConversationParticipantDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *ConversationParticipantClient) DeleteOne(_m *ConversationParticipant) *ConversationParticipantDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *ConversationParticipantClient) DeleteOneID(id uuid.UUID) *ConversationParticipantDeleteOne {
-	builder := c.Delete().Where(conversationparticipant.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &ConversationParticipantDeleteOne{builder}
-}
-
-// Query returns a query builder for ConversationParticipant.
-func (c *ConversationParticipantClient) Query() *ConversationParticipantQuery {
-	return &ConversationParticipantQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeConversationParticipant},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a ConversationParticipant entity by its id.
-func (c *ConversationParticipantClient) Get(ctx context.Context, id uuid.UUID) (*ConversationParticipant, error) {
-	return c.Query().Where(conversationparticipant.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *ConversationParticipantClient) GetX(ctx context.Context, id uuid.UUID) *ConversationParticipant {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// QueryConversation queries the conversation edge of a ConversationParticipant.
-func (c *ConversationParticipantClient) QueryConversation(_m *ConversationParticipant) *ConversationQuery {
-	query := (&ConversationClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(conversationparticipant.Table, conversationparticipant.FieldID, id),
-			sqlgraph.To(conversation.Table, conversation.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, conversationparticipant.ConversationTable, conversationparticipant.ConversationColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QueryUser queries the user edge of a ConversationParticipant.
-func (c *ConversationParticipantClient) QueryUser(_m *ConversationParticipant) *UserQuery {
-	query := (&UserClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(conversationparticipant.Table, conversationparticipant.FieldID, id),
-			sqlgraph.To(user.Table, user.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, conversationparticipant.UserTable, conversationparticipant.UserColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// Hooks returns the client hooks.
-func (c *ConversationParticipantClient) Hooks() []Hook {
-	return c.hooks.ConversationParticipant
-}
-
-// Interceptors returns the client interceptors.
-func (c *ConversationParticipantClient) Interceptors() []Interceptor {
-	return c.inters.ConversationParticipant
-}
-
-func (c *ConversationParticipantClient) mutate(ctx context.Context, m *ConversationParticipantMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&ConversationParticipantCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&ConversationParticipantUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&ConversationParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&ConversationParticipantDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown ConversationParticipant mutation op: %q", m.Op())
 	}
 }
 
@@ -1536,22 +1206,6 @@ func (c *MessageClient) GetX(ctx context.Context, id uuid.UUID) *Message {
 	return obj
 }
 
-// QuerySender queries the sender edge of a Message.
-func (c *MessageClient) QuerySender(_m *Message) *UserQuery {
-	query := (&UserClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(message.Table, message.FieldID, id),
-			sqlgraph.To(user.Table, user.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, message.SenderTable, message.SenderColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
 // Hooks returns the client hooks.
 func (c *MessageClient) Hooks() []Hook {
 	return c.hooks.Message
@@ -1683,38 +1337,6 @@ func (c *UserClient) GetX(ctx context.Context, id uuid.UUID) *User {
 		panic(err)
 	}
 	return obj
-}
-
-// QueryMessages queries the messages edge of a User.
-func (c *UserClient) QueryMessages(_m *User) *MessageQuery {
-	query := (&MessageClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(user.Table, user.FieldID, id),
-			sqlgraph.To(message.Table, message.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, user.MessagesTable, user.MessagesColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QueryParticipations queries the participations edge of a User.
-func (c *UserClient) QueryParticipations(_m *User) *ConversationParticipantQuery {
-	query := (&ConversationParticipantClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(user.Table, user.FieldID, id),
-			sqlgraph.To(conversationparticipant.Table, conversationparticipant.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, user.ParticipationsTable, user.ParticipationsColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
 }
 
 // QueryDmAsUser1 queries the dm_as_user1 edge of a User.
@@ -1857,11 +1479,11 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Conversation, ConversationParticipant, DirectConversation, FriendRequest, Group,
-		GroupJoinRequest, GroupMember, Message, User []ent.Hook
+		DirectConversation, FriendRequest, Group, GroupJoinRequest, GroupMember,
+		Message, User []ent.Hook
 	}
 	inters struct {
-		Conversation, ConversationParticipant, DirectConversation, FriendRequest, Group,
-		GroupJoinRequest, GroupMember, Message, User []ent.Interceptor
+		DirectConversation, FriendRequest, Group, GroupJoinRequest, GroupMember,
+		Message, User []ent.Interceptor
 	}
 )

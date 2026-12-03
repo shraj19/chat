@@ -189,13 +189,7 @@ func CleanupEntData(ctx context.Context, client *ent.Client) error {
 	if _, err := client.DirectConversation.Delete().Exec(ctx); err != nil {
 		return err
 	}
-	if _, err := client.ConversationParticipant.Delete().Exec(ctx); err != nil {
-		return err
-	}
 	if _, err := client.Message.Delete().Exec(ctx); err != nil {
-		return err
-	}
-	if _, err := client.Conversation.Delete().Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := client.User.Delete().Exec(ctx); err != nil {

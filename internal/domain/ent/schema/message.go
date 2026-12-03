@@ -6,7 +6,6 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
-	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/google/uuid"
@@ -47,13 +46,7 @@ func (Message) Annotations() []schema.Annotation {
 
 // Edges of the Message.
 func (Message) Edges() []ent.Edge {
-	return []ent.Edge{
-		edge.From("sender", User.Type).
-			Ref("messages").
-			Field("sender_id").
-			Unique().
-			Required(),
-	}
+	return []ent.Edge{}
 }
 
 // Indexes of the Message.

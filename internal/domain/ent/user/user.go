@@ -31,10 +31,6 @@ const (
 	FieldVisibility = "visibility"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
-	// EdgeMessages holds the string denoting the messages edge name in mutations.
-	EdgeMessages = "messages"
-	// EdgeParticipations holds the string denoting the participations edge name in mutations.
-	EdgeParticipations = "participations"
 	// EdgeDmAsUser1 holds the string denoting the dm_as_user1 edge name in mutations.
 	EdgeDmAsUser1 = "dm_as_user1"
 	// EdgeDmAsUser2 holds the string denoting the dm_as_user2 edge name in mutations.
@@ -51,20 +47,6 @@ const (
 	EdgeReceivedFriendRequests = "received_friend_requests"
 	// Table holds the table name of the user in the database.
 	Table = "users"
-	// MessagesTable is the table that holds the messages relation/edge.
-	MessagesTable = "messages"
-	// MessagesInverseTable is the table name for the Message entity.
-	// It exists in this package in order to avoid circular dependency with the "message" package.
-	MessagesInverseTable = "messages"
-	// MessagesColumn is the table column denoting the messages relation/edge.
-	MessagesColumn = "sender_id"
-	// ParticipationsTable is the table that holds the participations relation/edge.
-	ParticipationsTable = "conversation_participants"
-	// ParticipationsInverseTable is the table name for the ConversationParticipant entity.
-	// It exists in this package in order to avoid circular dependency with the "conversationparticipant" package.
-	ParticipationsInverseTable = "conversation_participants"
-	// ParticipationsColumn is the table column denoting the participations relation/edge.
-	ParticipationsColumn = "user_id"
 	// DmAsUser1Table is the table that holds the dm_as_user1 relation/edge.
 	DmAsUser1Table = "direct_conversations"
 	// DmAsUser1InverseTable is the table name for the DirectConversation entity.
@@ -192,34 +174,6 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
 }
 
-// ByMessagesCount orders the results by messages count.
-func ByMessagesCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newMessagesStep(), opts...)
-	}
-}
-
-// ByMessages orders the results by messages terms.
-func ByMessages(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newMessagesStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-
-// ByParticipationsCount orders the results by participations count.
-func ByParticipationsCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newParticipationsStep(), opts...)
-	}
-}
-
-// ByParticipations orders the results by participations terms.
-func ByParticipations(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newParticipationsStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-
 // ByDmAsUser1Count orders the results by dm_as_user1 count.
 func ByDmAsUser1Count(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -316,20 +270,6 @@ func ByReceivedFriendRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderO
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newReceivedFriendRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
-}
-func newMessagesStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(MessagesInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, MessagesTable, MessagesColumn),
-	)
-}
-func newParticipationsStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(ParticipationsInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, ParticipationsTable, ParticipationsColumn),
-	)
 }
 func newDmAsUser1Step() *sqlgraph.Step {
 	return sqlgraph.NewStep(

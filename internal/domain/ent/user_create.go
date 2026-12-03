@@ -3,13 +3,11 @@
 package ent
 
 import (
-	"chat-v2/internal/domain/ent/conversationparticipant"
 	"chat-v2/internal/domain/ent/directconversation"
 	"chat-v2/internal/domain/ent/friendrequest"
 	"chat-v2/internal/domain/ent/group"
 	"chat-v2/internal/domain/ent/groupjoinrequest"
 	"chat-v2/internal/domain/ent/groupmember"
-	"chat-v2/internal/domain/ent/message"
 	"chat-v2/internal/domain/ent/user"
 	"context"
 	"errors"
@@ -112,36 +110,6 @@ func (_c *UserCreate) SetNillableID(v *uuid.UUID) *UserCreate {
 		_c.SetID(*v)
 	}
 	return _c
-}
-
-// AddMessageIDs adds the "messages" edge to the Message entity by IDs.
-func (_c *UserCreate) AddMessageIDs(ids ...uuid.UUID) *UserCreate {
-	_c.mutation.AddMessageIDs(ids...)
-	return _c
-}
-
-// AddMessages adds the "messages" edges to the Message entity.
-func (_c *UserCreate) AddMessages(v ...*Message) *UserCreate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddMessageIDs(ids...)
-}
-
-// AddParticipationIDs adds the "participations" edge to the ConversationParticipant entity by IDs.
-func (_c *UserCreate) AddParticipationIDs(ids ...uuid.UUID) *UserCreate {
-	_c.mutation.AddParticipationIDs(ids...)
-	return _c
-}
-
-// AddParticipations adds the "participations" edges to the ConversationParticipant entity.
-func (_c *UserCreate) AddParticipations(v ...*ConversationParticipant) *UserCreate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddParticipationIDs(ids...)
 }
 
 // AddDmAsUser1IDs adds the "dm_as_user1" edge to the DirectConversation entity by IDs.
@@ -394,38 +362,6 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(user.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
-	}
-	if nodes := _c.mutation.MessagesIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.MessagesTable,
-			Columns: []string{user.MessagesColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(message.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
-	}
-	if nodes := _c.mutation.ParticipationsIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ParticipationsTable,
-			Columns: []string{user.ParticipationsColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(conversationparticipant.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.DmAsUser1IDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
