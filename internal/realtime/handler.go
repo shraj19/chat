@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -316,15 +317,15 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 			deliveredLocally, _ := h.publisher.Publish(ctx, event)
 			if !deliveredLocally {
 				resp, _ := json.Marshal(map[string]any{
-					"type":                 "message",
-					"id":                   event.ID,
-					"sender_id":            event.SenderID,
-					"sender_username":      event.SenderUsername,
-					"conversation_id":      event.ConversationID,
-					"conversation_type":    event.ConversationType,
-					"content":              event.Content,
-					"created_at":           event.CreatedAt,
-					"client_id":            event.ClientMsgID,
+					"type":              "message",
+					"id":                event.ID,
+					"sender_id":         event.SenderID,
+					"sender_username":   event.SenderUsername,
+					"conversation_id":   event.ConversationID,
+					"conversation_type": event.ConversationType,
+					"content":           event.Content,
+					"created_at":        event.CreatedAt,
+					"client_id":         event.ClientMsgID,
 				})
 				client.SendMessage(resp)
 			}
@@ -362,14 +363,52 @@ func (h *Handler) isAuthorized(ctx context.Context, convType domain.Conversation
 	}
 }
 
+// isAllowedOrigin reports whether the request Origin header is permitted for a
+// WebSocket upgrade.
+//
+// Origins are parsed as URLs and compared by scheme+host (host includes port)
+// against the explicitly allowed list. The "*" wildcard is intentionally NOT
+// honored here: browsers attach credentials (cookies) to the WebSocket
+// handshake, so a wildcard would expose authenticated sessions to any site.
+//
+// When no origins are configured, only loopback (localhost / 127.0.0.1) is
+// allowed, matched exactly on host (not by string prefix) to avoid
+// "http://localhost.evil.com" style bypasses.
 func isAllowedOrigin(origin string, allowed []string) bool {
-	origin = strings.TrimSpace(strings.TrimSuffix(origin, "/"))
-	if len(allowed) == 0 {
-		return strings.HasPrefix(origin, "http://localhost") || strings.HasPrefix(origin, "http://127.0.0.1")
+	origin = strings.TrimSpace(origin)
+	// Reject empty and the opaque "null" origin (sandboxed iframes / file://).
+	if origin == "" || strings.EqualFold(origin, "null") {
+		return false
 	}
-	for _, a := range allowed {
-		a = strings.TrimSpace(strings.TrimSuffix(a, "/"))
-		if a == "*" || strings.EqualFold(origin, a) {
+
+	originURL, err := url.Parse(origin)
+	if err != nil || originURL.Host == "" {
+		return false
+	}
+	if originURL.Scheme != "http" && originURL.Scheme != "https" {
+		return false
+	}
+
+	// Default (no explicit config): allow loopback only, matched exactly.
+	if len(allowed) == 0 {
+		host := strings.ToLower(originURL.Host)
+		return host == "localhost" || host == "127.0.0.1" ||
+			strings.HasPrefix(host, "localhost:") ||
+			strings.HasPrefix(host, "127.0.0.1:")
+	}
+
+	for _, allowedOrigin := range allowed {
+		allowedOrigin = strings.TrimSpace(allowedOrigin)
+		if allowedOrigin == "" {
+			continue
+		}
+		allowedOriginURL, err := url.Parse(allowedOrigin)
+		if err != nil || allowedOriginURL.Host == "" {
+			continue
+		}
+		// Only allow exact matches on scheme + host (host includes port).
+		// This prevents prefix-matching bypasses like "http://localhost.evil.com".
+		if strings.EqualFold(originURL.Scheme, allowedOriginURL.Scheme) && strings.EqualFold(originURL.Host, allowedOriginURL.Host) {
 			return true
 		}
 	}
