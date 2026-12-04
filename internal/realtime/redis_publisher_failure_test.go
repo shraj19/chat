@@ -1,110 +1,250 @@
 package realtime
 
 import (
-	"context"
-	"testing"
-	"time"
+    "context"
+    "errors"
+    "testing"
+    "time"
 
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
-	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
+    "github.com/google/uuid"
+    "github.com/redis/go-redis/v9"
+    tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
 
-	"chat-v2/internal/domain"
+    "chat-v2/internal/domain"
 )
 
-// TestRedisPublisher_SubscriptionCancellation verifies that cancelling the
-// subscription context cleanly stops the subscriber goroutine.
-func TestRedisPublisher_SubscriptionCancellation(t *testing.T) {
-	ctx := context.Background()
+// TestRedisMessageBus_SubscriptionCancellation verifies that a subscription can be cancelled
+// and that the subscriber goroutine terminates gracefully.
+func TestRedisMessageBus_SubscriptionCancellation(t *testing.T) {
+    ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+    defer cancel()
 
-	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
-	if err != nil {
-		t.Fatalf("failed to start redis container: %v", err)
-	}
-	defer redisContainer.Terminate(ctx)
+    container, err := tcredis.Run(ctx, "redis:7-alpine")
+    if err != nil {
+        t.Fatalf("start redis: %v", err)
+    }
+    t.Cleanup(func() {
+        _ = container.Terminate(context.Background())
+    })
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
-	if err != nil {
-		t.Fatalf("failed to get redis endpoint: %v", err)
-	}
+    addr, err := container.Endpoint(ctx, "")
+    if err != nil {
+        t.Fatalf("redis endpoint: %v", err)
+    }
 
-	redisAddr := endpoint
+    client := redis.NewClient(&redis.Options{Addr: addr})
+    defer client.Close()
 
-	client := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer client.Close()
+    hub := NewHub()
+    go hub.Run()
+    defer func() {
+        hub.Stop()
+        <-hub.Done()
+    }()
 
-	if err := client.Ping(ctx).Err(); err != nil {
-		t.Fatalf("redis not ready: %v", err)
-	}
+    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    if err != nil {
+        t.Fatalf("subscribe: %v", err)
+    }
+    t.Cleanup(func() {
+        sub.Cancel()
+        <-sub.Done()
+    })
 
-	hub := NewHub()
-	go hub.Run()
-	defer func() {
-		hub.Stop()
-		<-hub.Done()
-	}()
+    select {
+    case <-sub.Ready():
+    case <-sub.Done():
+        t.Fatalf("subscription terminated: %v", sub.Err())
+    case <-ctx.Done():
+        t.Fatal("subscription readiness timeout")
+    }
 
-	pub := NewRedisPublisher(client)
+    sub.Cancel()
 
-	subCtx, cancel := context.WithCancel(ctx)
-
-	done := make(chan struct{})
-	go func() {
-		if err := pub.Subscribe(subCtx, hub); err != nil {
-			t.Logf("subscribe ended with error: %v", err)
-		}
-		close(done)
-	}()
-
-	// Wait for subscription to be established
-	time.Sleep(200 * time.Millisecond)
-
-	// Cancel the context
-	cancel()
-
-	// Wait for goroutine to exit
-	select {
-	case <-done:
-		// Success - goroutine exited cleanly
-	case <-time.After(2 * time.Second):
-		t.Fatal("Subscriber goroutine did not exit after context cancellation")
-	}
+    select {
+    case <-sub.Done():
+    case <-ctx.Done():
+        t.Fatal("subscriber goroutine did not terminate")
+    }
 }
 
-// TestRedisPublisher_PublishFailure verifies that Redis publish failures
-// don't crash the application and are observable.
-func TestRedisPublisher_PublishFailure(t *testing.T) {
-	ctx := context.Background()
+// TestRedisMessageBus_PublishFailure verifies that publishing fails when the Redis client is not initialized or closed.
+func TestRedisMessageBus_PublishFailure(t *testing.T) {
+    ctx := context.Background()
 
-	// Use a nil Redis client to simulate connection failure
-	pub := NewRedisPublisher(nil)
+    event := &domain.MessageEvent{
+        Type:             "message",
+        ID:               uuid.NewString(),
+        SenderID:         uuid.New(),
+        SenderUsername:   "testuser",
+        ConversationID:   uuid.New(),
+        ConversationType: domain.ConversationTypeDM,
+        Content:          "Test message",
+        CreatedAt:        time.Now(),
+        ClientMsgID:      uuid.NewString(),
+    }
 
-	event := &domain.MessageEvent{
-		Type:             "message",
-		ID:               uuid.New().String(),
-		SenderID:         uuid.New(),
-		SenderUsername:   "testuser",
-		ConversationID:   uuid.New(),
-		ConversationType: domain.ConversationTypeDM,
-		Content:          "Test message",
-		CreatedAt:        time.Now(),
-		ClientMsgID:      uuid.New().String(),
-	}
+    // Nil Redis client.
+    bus := NewRedisMessageBus(nil)
 
-	// Should not panic, should return ErrRedisClientNotInitialized
-	_, err := pub.Publish(ctx, event)
-	if err != ErrRedisClientNotInitialized {
-		t.Errorf("Expected ErrRedisClientNotInitialized for nil client, got: %v", err)
-	}
+    err := bus.Publish(ctx, event)
+    if !errors.Is(err, ErrRedisClientNotInitialized) {
+        t.Fatalf("expected ErrRedisClientNotInitialized, got %v", err)
+    }
 
-	// Test with closed Redis client
-	client := redis.NewClient(&redis.Options{Addr: "localhost:9999"})
-	_ = client.Close() // Force closed state
+    // Closed Redis client.
+    client := redis.NewClient(&redis.Options{
+        Addr: "localhost:9999",
+    })
 
-	pub2 := NewRedisPublisher(client)
-	_, err = pub2.Publish(ctx, event)
-	// Should return an error (connection refused) but not panic
-	if err == nil {
-		t.Log("Expected error for closed client, got nil (may be expected depending on client behavior)")
-	}
+    if err := client.Close(); err != nil {
+        t.Fatalf("close redis client: %v", err)
+    }
+
+    bus = NewRedisMessageBus(client)
+
+    err = bus.Publish(ctx, event)
+    if !errors.Is(err, redis.ErrClosed) {
+        t.Fatalf("expected redis.ErrClosed, got %v", err)
+    }
+}
+
+// TestRedisMessageBus_SubscriptionFailureAtStartup verifies that a subscription fails gracefully when the Redis server is unreachable at startup.
+func TestRedisMessageBus_SubscriptionFailureAtStartup(t *testing.T) {
+    ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+    defer cancel()
+
+    client := redis.NewClient(&redis.Options{
+        Addr: "localhost:9999",
+    })
+    defer client.Close()
+
+    hub := NewHub()
+    go hub.Run()
+    defer func() {
+        hub.Stop()
+        <-hub.Done()
+    }()
+
+    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    if err != nil {
+        t.Fatalf("subscribe: %v", err)
+    }
+
+    select {
+    case <-sub.Done():
+        if sub.Err() == nil {
+            t.Fatal("expected terminal error, got nil")
+        }
+
+    case <-ctx.Done():
+        t.Fatal("subscriber did not terminate after connection failure")
+    }
+
+    select {
+    case <-sub.Ready():
+        t.Fatal("Ready closed despite initial subscription failure")
+    default:
+    }
+}
+
+// TestRedisMessageBus_SubscriptionFailureDuringOperation verifies that a subscription fails gracefully when the Redis server becomes unreachable during operation.
+func TestRedisMessageBus_MalformedPayload(t *testing.T) {
+    ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+    defer cancel()
+
+    container, err := tcredis.Run(ctx, "redis:7-alpine")
+    if err != nil {
+        t.Fatalf("start redis: %v", err)
+    }
+    t.Cleanup(func() {
+        _ = container.Terminate(context.Background())
+    })
+
+    addr, err := container.Endpoint(ctx, "")
+    if err != nil {
+        t.Fatalf("redis endpoint: %v", err)
+    }
+
+    client := redis.NewClient(&redis.Options{Addr: addr})
+    defer client.Close()
+
+    hub := NewHub()
+
+    eventCh := make(chan *domain.MessageEvent, 5)
+    hub.broadcastHook = func(msg *domain.MessageEvent) {
+        eventCh <- msg
+    }
+
+    go hub.Run()
+    defer func() {
+        hub.Stop()
+        <-hub.Done()
+    }()
+
+    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    if err != nil {
+        t.Fatalf("subscribe: %v", err)
+    }
+    t.Cleanup(func() {
+        sub.Cancel()
+        <-sub.Done()
+    })
+
+    select {
+    case <-sub.Ready():
+    case <-sub.Done():
+        t.Fatalf("subscription terminated: %v", sub.Err())
+    case <-ctx.Done():
+        t.Fatal("subscription readiness timeout")
+    }
+
+    event := &domain.MessageEvent{
+        Type:             "message",
+        ID:               uuid.NewString(),
+        SenderID:         uuid.New(),
+        SenderUsername:   "testuser",
+        ConversationID:   uuid.New(),
+        ConversationType: domain.ConversationTypeDM,
+        Content:          "Valid message",
+        CreatedAt:        time.Now(),
+        ClientMsgID:      uuid.NewString(),
+    }
+
+    // First valid event.
+    if err := NewRedisMessageBus(client).Publish(ctx, event); err != nil {
+        t.Fatalf("publish valid event: %v", err)
+    }
+
+    received := receiveEvent(t, ctx, eventCh, "subscriber")
+    if received.ID != event.ID {
+        t.Fatalf("wrong event: got %s, want %s", received.ID, event.ID)
+    }
+
+    // Malformed JSON on the same channel.
+    channel := "relay:" + string(event.ConversationType) + ":" +
+        event.ConversationID.String()
+
+    malformed := []byte(`{"type":"message","id":"bad","invalid_json":`)
+
+    if err := client.Publish(ctx, channel, malformed).Err(); err != nil {
+        t.Fatalf("publish malformed payload: %v", err)
+    }
+
+    // Second valid event proves the subscriber is still processing.
+    event2 := *event
+    event2.ID = uuid.NewString()
+    event2.ClientMsgID = uuid.NewString()
+    event2.Content = "Valid message after malformed payload"
+    event2.CreatedAt = time.Now()
+
+    if err := NewRedisMessageBus(client).Publish(ctx, &event2); err != nil {
+        t.Fatalf("publish second event: %v", err)
+    }
+
+    received = receiveEvent(t, ctx, eventCh, "subscriber")
+    if received.ID != event2.ID {
+        t.Fatalf("wrong event after malformed payload: got %s, want %s",
+            received.ID, event2.ID)
+    }
 }

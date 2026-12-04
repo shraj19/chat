@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
+	"sync"
 
 	goredis "github.com/redis/go-redis/v9"
 
@@ -13,7 +13,9 @@ import (
 
 var (
 	ErrRedisClientNotInitialized = errors.New("redis client not initialized")
+	ErrUnexpectedRedisSubscriptionConfirmation = errors.New("unexpected redis subscription confirmation")
 	ErrNilMessageEvent           = errors.New("message event is nil")
+	ErrPubSubChannelClosed = errors.New("Redis pub/sub channel closed")
 )
 
 type LocalPublisher struct {
@@ -24,106 +26,162 @@ func NewLocalPublisher(hub *Hub) *LocalPublisher {
 	return &LocalPublisher{hub: hub}
 }
 
-func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) (bool, error) {
+func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) error {
 	if msg == nil {
-		return false, ErrNilMessageEvent
+		return ErrNilMessageEvent
 	}
 	p.hub.Broadcast(msg)
-	return true, nil // Delivered locally via hub.Broadcast
-}
-
-type RedisPublisher struct {
-	client *goredis.Client
-}
-
-func NewRedisPublisher(client *goredis.Client) *RedisPublisher {
-	return &RedisPublisher{client: client}
-}
-
-func (p *RedisPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) (bool, error) {
-	if p.client == nil {
-		return false, ErrRedisClientNotInitialized
-	}
-	if msg == nil {
-		return false, ErrNilMessageEvent
-	}
-	payload, err := json.Marshal(msg)
-	if err != nil {
-		return false, err
-	}
-	channel := "relay:" + string(msg.ConversationType) + ":" + msg.ConversationID.String()
-	n, err := p.client.Publish(ctx, channel, payload).Result()
-	if err != nil {
-		return false, err
-	}
-	// n is the number of subscribers that received the publication.
-	_ = n
-	return false, nil // Not delivered locally; Redis round-trip will deliver
-}
-
-// Subscribe starts a goroutine that listens for Redis pub/sub messages and
-// broadcasts them to the Hub. go-redis v9 handles network reconnection and
-// resubscription internally; this function confirms the initial subscription
-// and recreates the PubSub if it is explicitly closed.
-func (p *RedisPublisher) Subscribe(ctx context.Context, hub *Hub) error {
-	if p.client == nil {
-		return nil
-	}
-	go p.runSubscriber(ctx, hub)
 	return nil
 }
 
-// runSubscriber manages a single subscription lifecycle. go-redis handles
-// transient network failures internally; this loop only recreates the PubSub
-// object when it has been explicitly closed.
-func (p *RedisPublisher) runSubscriber(ctx context.Context, hub *Hub) {
+type Subscription struct {
+	ready     chan struct{}
+	done      chan struct{}
+	
+	mu sync.Mutex
+	err error
+
+	cancel    context.CancelFunc
+}
+
+func newSubscription(cancel context.CancelFunc) *Subscription {
+	return &Subscription{
+		ready:  make(chan struct{}),
+		done:   make(chan struct{}),
+		cancel: cancel,
+	}
+}
+
+// markReady closes the ready channel to signal that the subscription is ready to receive messages.
+// This method should be called once the subscription has been successfully established.
+func (s *Subscription) markReady() {
+	close(s.ready)
+}
+
+func (s *Subscription) Ready() <-chan struct{} {
+	return s.ready
+}
+
+func (s *Subscription) Done() <-chan struct{} {
+	return s.done
+}
+
+func (s *Subscription) Err() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+func (s *Subscription) setError(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err = err
+}
+
+func (s *Subscription) Cancel() {
+	if s.cancel != nil {
+		s.cancel()
+	}
+}
+type RedisMessageBus struct {
+	client *goredis.Client
+}
+
+func NewRedisMessageBus(client *goredis.Client) *RedisMessageBus {
+	return &RedisMessageBus{
+		client: client,
+	}
+}
+
+func (b *RedisMessageBus) Publish(ctx context.Context, msg *domain.MessageEvent) error {
+	if b.client == nil {
+		return ErrRedisClientNotInitialized
+	}
+	if msg == nil {
+		return ErrNilMessageEvent
+	}
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+
+	channel := "relay:" + string(msg.ConversationType) + ":" + msg.ConversationID.String()
+	if err := b.client.Publish(ctx, channel, payload).Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+
+func (b *RedisMessageBus) Subscribe(
+	parentCtx context.Context,
+	hub *Hub,
+) (*Subscription, error) {
+	if b.client == nil {
+		return nil, ErrRedisClientNotInitialized
+	}
+
+	ctx, cancel := context.WithCancel(parentCtx)
+	sub := newSubscription(cancel)
+
+	// Start the subscriber in a separate goroutine
+	go b.runSubscriber(ctx, hub, sub)
+
+	return sub, nil
+}
+
+// runSubscriber handles the subscription to Redis and broadcasts messages to the hub.
+func (b *RedisMessageBus) runSubscriber(
+	ctx context.Context, 
+	hub *Hub, 
+	sub *Subscription,
+) {
+	// Ensure that the done channel is closed when the function exits
+	defer close(sub.done)
+
+	redisSub := b.client.PSubscribe(ctx, "relay:*")
+
+	// Wait for the subscription confirmation from Redis
+	confirmation, err := redisSub.Receive(ctx)
+
+	if err != nil {
+		// If the error is not due to context cancellation, set the error in the subscription
+		if ctx.Err() == nil {
+			sub.setError(err)
+		}
+		return
+	}
+
+	if _, ok := confirmation.(*goredis.Subscription); !ok {
+		sub.setError(ErrUnexpectedRedisSubscriptionConfirmation)
+		return
+	}
+
+	// Mark the subscription as ready after receiving the confirmation
+	sub.markReady()
+
+	// Start receiving messages from Redis
 	for {
-		if ctx.Err() != nil {
-			return
-		}
-
-		sub := p.client.PSubscribe(ctx, "relay:*")
-		// Wait for subscription confirmation before consuming.
-		confirmation, err := sub.Receive(ctx)
-		if err != nil {
-			sub.Close()
-			if ctx.Err() != nil {
-				return
-			}
-			// Brief backoff before retrying initialization.
-			timer := time.NewTimer(time.Second)
-			select {
+		select {
+			// Recieved a context cancellation signal, exit the loop
 			case <-ctx.Done():
-				timer.Stop()
 				return
-			case <-timer.C:
-			}
-			continue
-		}
-		// Validate confirmation is a psubscribe.
-		if _, ok := confirmation.(*goredis.Subscription); !ok {
-			sub.Close()
-			continue
-		}
 
-		msgCh := sub.Channel()
-		for {
-			select {
-			case <-ctx.Done():
-				sub.Close()
-				return
-			case redisMsg, ok := <-msgCh:
+			// Received a message from Redis
+			case redisMsg, ok := <-redisSub.Channel():
 				if !ok {
-					// Channel closed; recreate subscription.
-					sub.Close()
-					goto nextAttempt
+					if ctx.Err() == nil {
+						sub.setError(ErrPubSubChannelClosed)
+					}
+					return
 				}
+
 				var msg domain.MessageEvent
-				if json.Unmarshal([]byte(redisMsg.Payload), &msg) == nil {
-					hub.Broadcast(&msg)
+				if err := json.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
+					continue // Skip this message if unmarshalling fails
 				}
-			}
+
+				hub.Broadcast(&msg)
 		}
-	nextAttempt:
 	}
 }

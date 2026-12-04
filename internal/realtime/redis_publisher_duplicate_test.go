@@ -12,111 +12,117 @@ import (
 	"chat-v2/internal/domain"
 )
 
-// TestRedisPublisher_DuplicateDelivery verifies that the originating instance
+// TestRedisMessageBus_DuplicateDelivery verifies that the originating instance
 // receives exactly one copy of its own published event (not two).
-func TestRedisPublisher_DuplicateDelivery(t *testing.T) {
-	ctx := context.Background()
+func TestRedisMessageBus_DuplicateDelivery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
 	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
 	if err != nil {
 		t.Fatalf("failed to start redis container: %v", err)
 	}
-	defer redisContainer.Terminate(ctx)
+	t.Cleanup(func() {
+		if err := redisContainer.Terminate(context.Background()); err != nil {
+			t.Logf("failed to terminate Redis container: %v", err)
+		}
+	})
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
+	redisAddr, err := redisContainer.Endpoint(ctx, "")
 	if err != nil {
 		t.Fatalf("failed to get redis endpoint: %v", err)
 	}
 
-	redisAddr := endpoint
+	redisClient := redis.NewClient(&redis.Options{Addr: redisAddr})
+	t.Cleanup(func() {
+		_ = redisClient.Close()
+	})
 
-	clientA := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer clientA.Close()
-
-	if err := clientA.Ping(ctx).Err(); err != nil {
+	if err := redisClient.Ping(ctx).Err(); err != nil {
 		t.Fatalf("redis not ready: %v", err)
 	}
 
-	hubA := NewHub()
-	go hubA.Run()
-	defer func() {
-		hubA.Stop()
-		<-hubA.Done()
-	}()
+	hub := NewHub()
 
-	pubA := NewRedisPublisher(clientA)
-
-	subCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	ready := make(chan struct{})
-	go func() {
-		if err := pubA.Subscribe(subCtx, hubA); err != nil {
-			t.Errorf("pubA subscribe error: %v", err)
-		}
-		close(ready)
-	}()
-
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for subscription")
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Track events
 	eventCh := make(chan *domain.MessageEvent, 10)
-	hubA.broadcastHook = func(msg *domain.MessageEvent) {
+	hub.broadcastHook = func(msg *domain.MessageEvent) {
 		eventCh <- msg
 	}
 
-	convID := uuid.New()
+	go hub.Run()
+	t.Cleanup(func() {
+		hub.Stop()
+		<-hub.Done()
+	})
+
+	bus := NewRedisMessageBus(redisClient)
+
+	sub, err := bus.Subscribe(ctx, hub)
+	if err != nil {
+		t.Fatalf("subscribe error: %v", err)
+	}
+
+	t.Cleanup(func() {
+		sub.Cancel()
+		<-sub.Done()
+	})
+
+	select {
+	case <-sub.Ready():
+	case <-sub.Done():
+		t.Fatalf("subscription terminated before ready: %v", sub.Err())
+	case <-ctx.Done():
+		t.Fatalf("timeout waiting for subscription: %v", ctx.Err())
+	}
+
 	event := &domain.MessageEvent{
 		Type:             "message",
 		ID:               uuid.New().String(),
 		SenderID:         uuid.New(),
 		SenderUsername:   "testuser",
-		ConversationID:   convID,
+		ConversationID:   uuid.New(),
 		ConversationType: domain.ConversationTypeDM,
 		Content:          "Test message",
 		CreatedAt:        time.Now(),
 		ClientMsgID:      uuid.New().String(),
 	}
 
-	// Publish from Instance A
-	if _, err := pubA.Publish(ctx, event); err != nil {
+	if err := bus.Publish(ctx, event); err != nil {
 		t.Fatalf("publish error: %v", err)
 	}
 
-	// Collect all events received within a short window
-	var receivedEvents []*domain.MessageEvent
-	timeout := time.After(500 * time.Millisecond)
+	// First, wait for the expected event.
+	select {
+	case received := <-eventCh:
+		if received.ID != event.ID {
+			t.Fatalf("received unexpected event: got %s, want %s",
+				received.ID, event.ID)
+		}
+	case <-ctx.Done():
+		t.Fatalf("origin instance did not receive published event: %v", ctx.Err())
+	}
+
+	// Then watch for duplicate deliveries.
+	var duplicateCount int
+	timer := time.NewTimer(500 * time.Millisecond)
+	defer timer.Stop()
 
 collectLoop:
 	for {
 		select {
-		case e := <-eventCh:
-			receivedEvents = append(receivedEvents, e)
-		case <-timeout:
+		case received := <-eventCh:
+			if received.ID == event.ID {
+				duplicateCount++
+			}
+		case <-timer.C:
 			break collectLoop
+		case <-ctx.Done():
+			t.Fatalf("test context expired while checking duplicates: %v", ctx.Err())
 		}
 	}
 
-	// Count how many times this specific event ID was received
-	count := 0
-	for _, e := range receivedEvents {
-		if e.ID == event.ID {
-			count++
-		}
-	}
-
-	// The originating instance should receive exactly ONE copy via Redis round-trip
-	// If it receives 2, there's a duplicate delivery bug
-	if count != 1 {
-		t.Errorf("Expected exactly 1 delivery to origin, got %d", count)
-		for i, e := range receivedEvents {
-			t.Logf("  Event %d: ID=%s, Content=%s", i, e.ID, e.Content)
-		}
+	if duplicateCount != 0 {
+		t.Errorf("expected exactly one delivery, got %d duplicates",
+			duplicateCount)
 	}
 }

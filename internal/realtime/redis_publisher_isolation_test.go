@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -12,144 +13,172 @@ import (
 	"chat-v2/internal/domain"
 )
 
-// TestRedisPublisher_ConversationIsolation verifies that events are only delivered
+// TestRedisMessageBus_ConversationIsolation verifies that events are only delivered
 // to subscribers of the correct conversation.
-func TestRedisPublisher_ConversationIsolation(t *testing.T) {
-	ctx := context.Background()
+func TestRedisMessageBus_ConversationIsolation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
+	container, err := tcredis.Run(ctx, "redis:7-alpine")
 	if err != nil {
-		t.Fatalf("failed to start redis container: %v", err)
+		t.Fatalf("start redis: %v", err)
 	}
-	defer redisContainer.Terminate(ctx)
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
+	addr, err := container.Endpoint(ctx, "")
 	if err != nil {
-		t.Fatalf("failed to get redis endpoint: %v", err)
+		t.Fatalf("redis endpoint: %v", err)
 	}
 
-	redisAddr := endpoint
-
-	clientA := redis.NewClient(&redis.Options{Addr: redisAddr})
-	clientB := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer clientA.Close()
-	defer clientB.Close()
-
-	if err := clientA.Ping(ctx).Err(); err != nil {
-		t.Fatalf("redis not ready: %v", err)
-	}
+	clientA := redis.NewClient(&redis.Options{Addr: addr})
+	clientB := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() {
+		_ = clientA.Close()
+		_ = clientB.Close()
+	})
 
 	hubA := NewHub()
 	hubB := NewHub()
+
 	go hubA.Run()
 	go hubB.Run()
-	defer func() {
+
+	t.Cleanup(func() {
 		hubA.Stop()
 		<-hubA.Done()
 		hubB.Stop()
 		<-hubB.Done()
-	}()
+	})
 
-	pubA := NewRedisPublisher(clientA)
-	pubB := NewRedisPublisher(clientB)
+	busA := NewRedisMessageBus(clientA)
+	busB := NewRedisMessageBus(clientB)
 
-	subCtxA, cancelA := context.WithCancel(ctx)
-	subCtxB, cancelB := context.WithCancel(ctx)
-	defer cancelA()
-	defer cancelB()
+	subA, err := busA.Subscribe(ctx, hubA)
+	if err != nil {
+		t.Fatalf("subscribe A: %v", err)
+	}
 
-	readyA := make(chan struct{})
-	readyB := make(chan struct{})
+	subB, err := busB.Subscribe(ctx, hubB)
+	if err != nil {
+		t.Fatalf("subscribe B: %v", err)
+	}
 
-	go func() {
-		if err := pubA.Subscribe(subCtxA, hubA); err != nil {
-			t.Errorf("pubA subscribe error: %v", err)
+	t.Cleanup(func() {
+		subA.Cancel()
+		<-subA.Done()
+		subB.Cancel()
+		<-subB.Done()
+	})
+
+	for name, sub := range map[string]*Subscription{
+		"A": subA,
+		"B": subB,
+	} {
+		select {
+		case <-sub.Ready():
+		case <-sub.Done():
+			t.Fatalf("subscription %s terminated: %v", name, sub.Err())
+		case <-ctx.Done():
+			t.Fatalf("subscription %s readiness timeout", name)
 		}
-		close(readyA)
-	}()
-
-	go func() {
-		if err := pubB.Subscribe(subCtxB, hubB); err != nil {
-			t.Errorf("pubB subscribe error: %v", err)
-		}
-		close(readyB)
-	}()
-
-	select {
-	case <-readyA:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubA")
-	}
-	select {
-	case <-readyB:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubB")
 	}
 
-	time.Sleep(200 * time.Millisecond)
-
-	// Track events on B
-	eventChB := make(chan *domain.MessageEvent, 10)
-	hubB.broadcastHook = func(msg *domain.MessageEvent) {
-		eventChB <- msg
-	}
-
-	// Publish to DM conversation
 	dmConvID := uuid.New()
+	groupConvID := uuid.New()
+
+	// Two clients on the same Hub, subscribed to different conversations.
+	dmClient := NewClient(nil, uuid.New(), "dm-user")
+	groupClient := NewClient(nil, uuid.New(), "group-user")
+
+	hubB.Subscribe(dmClient, domain.ConversationTypeDM, dmConvID)
+	hubB.Subscribe(groupClient, domain.ConversationTypeGroup, groupConvID)
+
+	// Consume subscription acknowledgements.
+	for name, client := range map[string]*Client{
+		"DM":    dmClient,
+		"Group": groupClient,
+	} {
+		select {
+		case <-client.Send():
+		case <-ctx.Done():
+			t.Fatalf("%s client subscription acknowledgement timeout", name)
+		}
+	}
+
 	dmEvent := &domain.MessageEvent{
 		Type:             "message",
-		ID:               uuid.New().String(),
+		ID:               uuid.NewString(),
 		SenderID:         uuid.New(),
 		SenderUsername:   "user1",
 		ConversationID:   dmConvID,
 		ConversationType: domain.ConversationTypeDM,
 		Content:          "DM message",
 		CreatedAt:        time.Now(),
-		ClientMsgID:      uuid.New().String(),
+		ClientMsgID:      uuid.NewString(),
 	}
 
-	// Publish to Group conversation
-	groupConvID := uuid.New()
 	groupEvent := &domain.MessageEvent{
 		Type:             "message",
-		ID:               uuid.New().String(),
+		ID:               uuid.NewString(),
 		SenderID:         uuid.New(),
 		SenderUsername:   "user2",
 		ConversationID:   groupConvID,
 		ConversationType: domain.ConversationTypeGroup,
 		Content:          "Group message",
 		CreatedAt:        time.Now(),
-		ClientMsgID:      uuid.New().String(),
+		ClientMsgID:      uuid.NewString(),
 	}
 
-	if _, err := pubA.Publish(ctx, dmEvent); err != nil {
-		t.Fatalf("publish dm event error: %v", err)
+	if err := busA.Publish(ctx, dmEvent); err != nil {
+		t.Fatalf("publish DM event: %v", err)
 	}
 
-	if _, err := pubA.Publish(ctx, groupEvent); err != nil {
-		t.Fatalf("publish group event error: %v", err)
+	if err := busA.Publish(ctx, groupEvent); err != nil {
+		t.Fatalf("publish Group event: %v", err)
 	}
 
-	// Wait for events
-	var receivedDM, receivedGroup *domain.MessageEvent
+	// DM client must receive the DM event.
+	select {
+	case payload := <-dmClient.Send():
+		var received domain.MessageEvent
+		if err := json.Unmarshal(payload, &received); err != nil {
+			t.Fatalf("unmarshal DM event: %v", err)
+		}
+		if received.ID != dmEvent.ID {
+			t.Fatalf("DM client received wrong event: got %s, want %s",
+				received.ID, dmEvent.ID)
+		}
+	case <-ctx.Done():
+		t.Fatal("DM client did not receive its event")
+	}
+
+	// Group client must receive the Group event.
+	select {
+	case payload := <-groupClient.Send():
+		var received domain.MessageEvent
+		if err := json.Unmarshal(payload, &received); err != nil {
+			t.Fatalf("unmarshal Group event: %v", err)
+		}
+		if received.ID != groupEvent.ID {
+			t.Fatalf("Group client received wrong event: got %s, want %s",
+				received.ID, groupEvent.ID)
+		}
+	case <-ctx.Done():
+		t.Fatal("Group client did not receive its event")
+	}
+
+	// Neither client should receive the other conversation's event.
+	select {
+	case payload := <-dmClient.Send():
+		t.Fatalf("DM client received unexpected payload: %s", payload)
+	case <-time.After(300 * time.Millisecond):
+	}
 
 	select {
-	case receivedDM = <-eventChB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Instance B did not receive DM event")
-	}
-
-	select {
-	case receivedGroup = <-eventChB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Instance B did not receive Group event")
-	}
-
-	// Verify correct routing
-	if receivedDM.ConversationID != dmConvID {
-		t.Errorf("DM event routed incorrectly: got %s, want %s", receivedDM.ConversationID, dmConvID)
-	}
-	if receivedGroup.ConversationID != groupConvID {
-		t.Errorf("Group event routed incorrectly: got %s, want %s", receivedGroup.ConversationID, groupConvID)
+	case payload := <-groupClient.Send():
+		t.Fatalf("Group client received unexpected payload: %s", payload)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

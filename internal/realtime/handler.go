@@ -319,24 +319,24 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 		}
 
 		// On successful send or idempotent duplicate, echo the event back to the sender.
-		// Only echo if the publisher did NOT already deliver locally (e.g., RedisPublisher
-		// delivers via Redis round-trip; LocalPublisher delivers directly via hub.Broadcast).
+		// The publisher handles cross-instance delivery; local echo is always done here
+		// since the sender is connected to this instance.
 		if event != nil {
-			deliveredLocally, _ := h.publisher.Publish(ctx, event)
-			if !deliveredLocally {
-				resp, _ := json.Marshal(map[string]any{
-					"type":              "message",
-					"id":                event.ID,
-					"sender_id":         event.SenderID,
-					"sender_username":   event.SenderUsername,
-					"conversation_id":   event.ConversationID,
-					"conversation_type": event.ConversationType,
-					"content":           event.Content,
-					"created_at":        event.CreatedAt,
-					"client_id":         event.ClientMsgID,
-				})
-				client.SendMessage(resp)
+			if err := h.publisher.Publish(ctx, event); err != nil {
+				logger.Error("Failed to publish message event", "error", err, "event_id", event.ID)
 			}
+			resp, _ := json.Marshal(map[string]any{
+				"type":              "message",
+				"id":                event.ID,
+				"sender_id":         event.SenderID,
+				"sender_username":   event.SenderUsername,
+				"conversation_id":   event.ConversationID,
+				"conversation_type": event.ConversationType,
+				"content":           event.Content,
+				"created_at":        event.CreatedAt,
+				"client_id":         event.ClientMsgID,
+			})
+			client.SendMessage(resp)
 		}
 
 	case "subscribe":

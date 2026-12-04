@@ -100,14 +100,26 @@ func main() {
 
 	// Init publisher
 	var publisher domain.EventPublisher
+	var redisSub *realtime.Subscription
 	if redisClient != nil {
-		redisPub := realtime.NewRedisPublisher(redisClient)
-		if err := redisPub.Subscribe(pubCtx, hub); err != nil {
-			logger.Warn("Redis pub/sub failed, using local", "error", err)
+		bus := realtime.NewRedisMessageBus(redisClient)
+		sub, err := bus.Subscribe(pubCtx, hub)
+		if err != nil {
+			logger.Warn("Redis subscription init failed, using local", "error", err)
 			publisher = realtime.NewLocalPublisher(hub)
 		} else {
-			publisher = redisPub
-			logger.Info("Using Redis Pub/Sub")
+			// Wait for subscription readiness with timeout
+			select {
+			case <-sub.Ready():
+				publisher = bus
+				redisSub = sub
+				logger.Info("Using Redis Pub/Sub")
+			case <-time.After(5 * time.Second):
+				sub.Cancel()
+				<-sub.Done()
+				publisher = realtime.NewLocalPublisher(hub)
+				logger.Warn("Redis subscription timeout, using local fallback")
+			}
 		}
 	} else {
 		publisher = realtime.NewLocalPublisher(hub)
@@ -228,6 +240,9 @@ func main() {
 
 	server.Shutdown(ctx)
 	pubCancel()           // Stop Redis pub/sub subscriber
+	if redisSub != nil {
+		<-redisSub.Done() // Wait for subscriber to finish cleanup
+	}
 	hub.Stop()
 	<-hub.Done()
 

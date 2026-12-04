@@ -158,7 +158,7 @@ func (s *Service) Send(
 
 	// Publish only AFTER the PostgreSQL transaction has committed.
 	if s.publisher != nil {
-		if _, err := s.publisher.Publish(ctx, event); err != nil {
+		if err := s.publisher.Publish(ctx, event); err != nil {
 			logger.Error("Failed to publish message", "error", err)
 		}
 	}

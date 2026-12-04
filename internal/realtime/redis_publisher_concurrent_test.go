@@ -2,6 +2,8 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,85 +14,40 @@ import (
 	"chat-v2/internal/domain"
 )
 
-// TestRedisPublisher_ConcurrentPublishing verifies that concurrent publishes
-// from both instances don't lose or corrupt events.
-func TestRedisPublisher_ConcurrentPublishing(t *testing.T) {
-	ctx := context.Background()
+func TestRedisMessageBus_ConcurrentPublishing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
+	// Start Redis.
 	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
 	if err != nil {
-		t.Fatalf("failed to start redis container: %v", err)
+		t.Fatalf("failed to start redis: %v", err)
 	}
-	defer redisContainer.Terminate(ctx)
+	t.Cleanup(func() {
+		_ = redisContainer.Terminate(context.Background())
+	})
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
+	redisAddr, err := redisContainer.Endpoint(ctx, "")
 	if err != nil {
-		t.Fatalf("failed to get redis endpoint: %v", err)
+		t.Fatalf("failed to get Redis endpoint: %v", err)
 	}
-
-	redisAddr := endpoint
 
 	clientA := redis.NewClient(&redis.Options{Addr: redisAddr})
 	clientB := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer clientA.Close()
-	defer clientB.Close()
+
+	t.Cleanup(func() { _ = clientA.Close() })
+	t.Cleanup(func() { _ = clientB.Close() })
 
 	if err := clientA.Ping(ctx).Err(); err != nil {
-		t.Fatalf("redis not ready: %v", err)
+		t.Fatalf("Redis not ready: %v", err)
 	}
 
+	// Create hubs and install hooks before subscriptions start.
 	hubA := NewHub()
 	hubB := NewHub()
-	go hubA.Run()
-	go hubB.Run()
-	defer func() {
-		hubA.Stop()
-		<-hubA.Done()
-		hubB.Stop()
-		<-hubB.Done()
-	}()
 
-	pubA := NewRedisPublisher(clientA)
-	pubB := NewRedisPublisher(clientB)
-
-	subCtxA, cancelA := context.WithCancel(ctx)
-	subCtxB, cancelB := context.WithCancel(ctx)
-	defer cancelA()
-	defer cancelB()
-
-	readyA := make(chan struct{})
-	readyB := make(chan struct{})
-
-	go func() {
-		if err := pubA.Subscribe(subCtxA, hubA); err != nil {
-			t.Errorf("pubA subscribe error: %v", err)
-		}
-		close(readyA)
-	}()
-
-	go func() {
-		if err := pubB.Subscribe(subCtxB, hubB); err != nil {
-			t.Errorf("pubB subscribe error: %v", err)
-		}
-		close(readyB)
-	}()
-
-	select {
-	case <-readyA:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubA")
-	}
-	select {
-	case <-readyB:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubB")
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Track events on both
-	eventChA := make(chan *domain.MessageEvent, 50)
-	eventChB := make(chan *domain.MessageEvent, 50)
+	eventChA := make(chan *domain.MessageEvent, 80)
+	eventChB := make(chan *domain.MessageEvent, 80)
 
 	hubA.broadcastHook = func(msg *domain.MessageEvent) {
 		eventChA <- msg
@@ -99,152 +56,194 @@ func TestRedisPublisher_ConcurrentPublishing(t *testing.T) {
 		eventChB <- msg
 	}
 
+	go hubA.Run()
+	go hubB.Run()
+
+	t.Cleanup(func() {
+		hubA.Stop()
+		<-hubA.Done()
+	})
+	t.Cleanup(func() {
+		hubB.Stop()
+		<-hubB.Done()
+	})
+
+	// Start independent subscribers.
+	busA := NewRedisMessageBus(clientA)
+	busB := NewRedisMessageBus(clientB)
+
+	subA, err := busA.Subscribe(ctx, hubA)
+	if err != nil {
+		t.Fatalf("busA subscribe error: %v", err)
+	}
+	t.Cleanup(func() {
+		subA.Cancel()
+		<-subA.Done()
+	})
+
+	subB, err := busB.Subscribe(ctx, hubB)
+	if err != nil {
+		t.Fatalf("busB subscribe error: %v", err)
+	}
+	t.Cleanup(func() {
+		subB.Cancel()
+		<-subB.Done()
+	})
+
+	waitForReady := func(name string, sub *Subscription) {
+		t.Helper()
+
+		select {
+		case <-sub.Ready():
+		case <-sub.Done():
+			t.Fatalf("%s subscription exited before becoming ready: %v", name, sub.Err())
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timeout waiting for %s subscription", name)
+		}
+	}
+
+	waitForReady("subA", subA)
+	waitForReady("subB", subB)
+
+	// Prepare distinct events before publishing concurrently.
+	const numEventsPerInstance = 20
+
 	convID := uuid.New()
-	numEvents := 20
+	eventsA := make([]*domain.MessageEvent, numEventsPerInstance)
+	eventsB := make([]*domain.MessageEvent, numEventsPerInstance)
 
-	// Publish concurrently from both instances
-	doneA := make(chan error)
-	doneB := make(chan error)
+	expectedIDs := make(map[string]struct{}, numEventsPerInstance*2)
 
-	go func() {
-		for i := 0; i < numEvents; i++ {
-			event := &domain.MessageEvent{
-				Type:             "message",
-				ID:               uuid.New().String(),
-				SenderID:         uuid.New(),
-				SenderUsername:   "userA",
-				ConversationID:   convID,
-				ConversationType: domain.ConversationTypeDM,
-				Content:          "From A",
-				CreatedAt:        time.Now(),
-				ClientMsgID:      uuid.New().String(),
-			}
-			if _, err := pubA.Publish(ctx, event); err != nil {
-				doneA <- err
-				return
-			}
+	makeEvent := func(username, content string) *domain.MessageEvent {
+		event := &domain.MessageEvent{
+			Type:             "message",
+			ID:               uuid.New().String(),
+			SenderID:         uuid.New(),
+			SenderUsername:   username,
+			ConversationID:   convID,
+			ConversationType: domain.ConversationTypeDM,
+			Content:          content,
+			CreatedAt:        time.Now(),
+			ClientMsgID:      uuid.New().String(),
 		}
-		doneA <- nil
-	}()
 
-	go func() {
-		for i := 0; i < numEvents; i++ {
-			event := &domain.MessageEvent{
-				Type:             "message",
-				ID:               uuid.New().String(),
-				SenderID:         uuid.New(),
-				SenderUsername:   "userB",
-				ConversationID:   convID,
-				ConversationType: domain.ConversationTypeDM,
-				Content:          "From B",
-				CreatedAt:        time.Now(),
-				ClientMsgID:      uuid.New().String(),
-			}
-			if _, err := pubB.Publish(ctx, event); err != nil {
-				doneB <- err
-				return
-			}
-		}
-		doneB <- nil
-	}()
-
-	// Wait for both publishers
-	select {
-	case err := <-doneA:
-		if err != nil {
-			t.Fatalf("pubA concurrent publish error: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubA")
+		expectedIDs[event.ID] = struct{}{}
+		return event
 	}
 
-	select {
-	case err := <-doneB:
-		if err != nil {
-			t.Fatalf("pubB concurrent publish error: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubB")
+	for i := 0; i < numEventsPerInstance; i++ {
+		eventsA[i] = makeEvent("userA", "From A")
+		eventsB[i] = makeEvent("userB", "From B")
 	}
 
-	// Collect events
-	var receivedA, receivedB []*domain.MessageEvent
+	// Publish from both instances concurrently.
+	publish := func(bus *RedisMessageBus, events []*domain.MessageEvent) <-chan error {
+		result := make(chan error, 1)
 
-collectA:
-	for {
+		go func() {
+			for _, event := range events {
+				if err := bus.Publish(ctx, event); err != nil {
+					result <- err
+					return
+				}
+			}
+			result <- nil
+		}()
+
+		return result
+	}
+
+	doneA := publish(busA, eventsA)
+	doneB := publish(busB, eventsB)
+
+	for name, result := range map[string]<-chan error{
+		"busA": doneA,
+		"busB": doneB,
+	} {
 		select {
-		case e := <-eventChA:
-			receivedA = append(receivedA, e)
-		case <-time.After(500 * time.Millisecond):
-			break collectA
+		case err := <-result:
+			if err != nil {
+				t.Fatalf("%s publishing failed: %v", name, err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for %s publishing: %v", name, ctx.Err())
 		}
 	}
 
-collectB:
-	for {
-		select {
-		case e := <-eventChB:
-			receivedB = append(receivedB, e)
-		case <-time.After(500 * time.Millisecond):
-			break collectB
+	// Collect and verify events independently at each instance.
+	expectedTotal := numEventsPerInstance * 2
+
+	collectAndVerify := func(
+		name string,
+		eventCh <-chan *domain.MessageEvent,
+	) {
+		t.Helper()
+
+		receivedIDs := make(map[string]int, expectedTotal)
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+
+		for len(receivedIDs) < expectedTotal {
+			select {
+			case event := <-eventCh:
+				receivedIDs[event.ID]++
+
+			case <-timer.C:
+				t.Fatalf(
+					"%s received %d unique events, expected %d",
+					name,
+					len(receivedIDs),
+					expectedTotal,
+				)
+			case <-ctx.Done():
+				t.Fatalf("%s test context expired: %v", name, ctx.Err())
+			}
+		}
+
+		for id := range expectedIDs {
+			if receivedIDs[id] != 1 {
+				t.Errorf(
+					"%s: event %s received %d times, expected exactly once",
+					name,
+					id,
+					receivedIDs[id],
+				)
+			}
 		}
 	}
 
-	// Both instances should receive all 40 events (20 from A + 20 from B)
-	// Since each instance's subscriber receives its own publications too
-	expectedTotal := numEvents * 2
-
-	if len(receivedA) != expectedTotal {
-		t.Errorf("Instance A received %d events, expected %d", len(receivedA), expectedTotal)
-	}
-	if len(receivedB) != expectedTotal {
-		t.Errorf("Instance B received %d events, expected %d", len(receivedB), expectedTotal)
-	}
-
-	// Verify no duplicate event IDs
-	seenA := make(map[string]int)
-	for _, e := range receivedA {
-		seenA[e.ID]++
-	}
-	for id, count := range seenA {
-		if count > 1 {
-			t.Errorf("Instance A received duplicate event ID %s: %d times", id, count)
-		}
-	}
-
-	seenB := make(map[string]int)
-	for _, e := range receivedB {
-		seenB[e.ID]++
-	}
-	for id, count := range seenB {
-		if count > 1 {
-			t.Errorf("Instance B received duplicate event ID %s: %d times", id, count)
-		}
-	}
+	collectAndVerify("hubA", eventChA)
+	collectAndVerify("hubB", eventChB)
 }
 
-// TestRedisPublisher_LargePayload verifies that large message payloads
+// TestRedisMessageBus_LargePayload verifies that large message payloads
 // are correctly serialized and delivered.
-func TestRedisPublisher_LargePayload(t *testing.T) {
-	ctx := context.Background()
+func TestRedisMessageBus_LargePayload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
 	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
 	if err != nil {
 		t.Fatalf("failed to start redis container: %v", err)
 	}
-	defer redisContainer.Terminate(ctx)
+	t.Cleanup(func() {
+		if err := redisContainer.Terminate(context.Background()); err != nil {
+			t.Logf("failed to terminate redis container: %v", err)
+		}
+	})
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
+	redisAddr, err := redisContainer.Endpoint(ctx, "")
 	if err != nil {
 		t.Fatalf("failed to get redis endpoint: %v", err)
 	}
 
-	redisAddr := endpoint
-
 	clientA := redis.NewClient(&redis.Options{Addr: redisAddr})
 	clientB := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer clientA.Close()
-	defer clientB.Close()
+
+	t.Cleanup(func() {
+		_ = clientA.Close()
+		_ = clientB.Close()
+	})
 
 	if err := clientA.Ping(ctx).Err(); err != nil {
 		t.Fatalf("redis not ready: %v", err)
@@ -252,63 +251,60 @@ func TestRedisPublisher_LargePayload(t *testing.T) {
 
 	hubA := NewHub()
 	hubB := NewHub()
-	go hubA.Run()
-	go hubB.Run()
-	defer func() {
-		hubA.Stop()
-		<-hubA.Done()
-		hubB.Stop()
-		<-hubB.Done()
-	}()
 
-	pubA := NewRedisPublisher(clientA)
-	pubB := NewRedisPublisher(clientB)
-
-	subCtxA, cancelA := context.WithCancel(ctx)
-	subCtxB, cancelB := context.WithCancel(ctx)
-	defer cancelA()
-	defer cancelB()
-
-	readyA := make(chan struct{})
-	readyB := make(chan struct{})
-
-	go func() {
-		if err := pubA.Subscribe(subCtxA, hubA); err != nil {
-			t.Errorf("pubA subscribe error: %v", err)
-		}
-		close(readyA)
-	}()
-
-	go func() {
-		if err := pubB.Subscribe(subCtxB, hubB); err != nil {
-			t.Errorf("pubB subscribe error: %v", err)
-		}
-		close(readyB)
-	}()
-
-	select {
-	case <-readyA:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubA")
-	}
-	select {
-	case <-readyB:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubB")
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	eventChB := make(chan *domain.MessageEvent, 10)
+	eventChB := make(chan *domain.MessageEvent, 1)
 	hubB.broadcastHook = func(msg *domain.MessageEvent) {
 		eventChB <- msg
 	}
 
-	// Create a large message (10KB)
-	largeContent := ""
-	for i := 0; i < 1000; i++ {
-		largeContent += "This is a test message. "
+	go hubA.Run()
+	go hubB.Run()
+
+	t.Cleanup(func() {
+		hubA.Stop()
+		<-hubA.Done()
+		hubB.Stop()
+		<-hubB.Done()
+	})
+
+	busA := NewRedisMessageBus(clientA)
+	busB := NewRedisMessageBus(clientB)
+
+	subA, err := busA.Subscribe(ctx, hubA)
+	if err != nil {
+		t.Fatalf("busA subscribe error: %v", err)
 	}
+
+	subB, err := busB.Subscribe(ctx, hubB)
+	if err != nil {
+		subA.Cancel()
+		<-subA.Done()
+		t.Fatalf("busB subscribe error: %v", err)
+	}
+
+	t.Cleanup(func() {
+		subA.Cancel()
+		<-subA.Done()
+		subB.Cancel()
+		<-subB.Done()
+	})
+
+	waitForReady := func(name string, sub *Subscription) {
+		t.Helper()
+
+		select {
+		case <-sub.Ready():
+		case <-sub.Done():
+			t.Fatalf("%s terminated before becoming ready: %v", name, sub.Err())
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for %s: %v", name, ctx.Err())
+		}
+	}
+
+	waitForReady("subA", subA)
+	waitForReady("subB", subB)
+
+	largeContent := strings.Repeat("This is a test message. ", 1000)
 
 	event := &domain.MessageEvent{
 		Type:             "message",
@@ -322,162 +318,197 @@ func TestRedisPublisher_LargePayload(t *testing.T) {
 		ClientMsgID:      uuid.New().String(),
 	}
 
-	if _, err := pubA.Publish(ctx, event); err != nil {
+	if err := busA.Publish(ctx, event); err != nil {
 		t.Fatalf("publish large payload error: %v", err)
 	}
 
 	select {
 	case received := <-eventChB:
-		if received.Content != largeContent {
-			t.Errorf("Large payload content mismatch: got %d bytes, want %d bytes", len(received.Content), len(largeContent))
+		if received.ID != event.ID {
+			t.Fatalf("event ID mismatch: got %q, want %q", received.ID, event.ID)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Instance B did not receive large payload event")
+
+		if received.Content != largeContent {
+			t.Fatalf(
+				"payload content mismatch: got %d bytes, want %d bytes",
+				len(received.Content),
+				len(largeContent),
+			)
+		}
+
+	case <-ctx.Done():
+		t.Fatalf("instance B did not receive large payload: %v", ctx.Err())
 	}
 }
 
-// TestRedisPublisher_UnrelatedClients verifies that clients not subscribed
+// TestRedisMessageBus_UnrelatedClients verifies that clients not subscribed
 // to a conversation don't receive its events.
 // Note: All hubs receive all Redis messages (PSUBSCRIBE relay:*).
 // Filtering happens at the Hub level based on client subscriptions.
-func TestRedisPublisher_UnrelatedClients(t *testing.T) {
-	ctx := context.Background()
+
+func TestRedisMessageBus_UnrelatedClients(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
 	redisContainer, err := tcredis.Run(ctx, "redis:7-alpine")
 	if err != nil {
 		t.Fatalf("failed to start redis container: %v", err)
 	}
-	defer redisContainer.Terminate(ctx)
+	t.Cleanup(func() {
+		if err := redisContainer.Terminate(context.Background()); err != nil {
+			t.Logf("failed to terminate redis container: %v", err)
+		}
+	})
 
-	endpoint, err := redisContainer.Endpoint(ctx, "")
+	redisAddr, err := redisContainer.Endpoint(ctx, "")
 	if err != nil {
 		t.Fatalf("failed to get redis endpoint: %v", err)
 	}
 
-	redisAddr := endpoint
+	redisClientA := redis.NewClient(&redis.Options{Addr: redisAddr})
+	redisClientB := redis.NewClient(&redis.Options{Addr: redisAddr})
+	redisClientC := redis.NewClient(&redis.Options{Addr: redisAddr})
 
-	clientA := redis.NewClient(&redis.Options{Addr: redisAddr})
-	clientB := redis.NewClient(&redis.Options{Addr: redisAddr})
-	clientC := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer clientA.Close()
-	defer clientB.Close()
-	defer clientC.Close()
+	t.Cleanup(func() {
+		_ = redisClientA.Close()
+		_ = redisClientB.Close()
+		_ = redisClientC.Close()
+	})
 
-	if err := clientA.Ping(ctx).Err(); err != nil {
+	if err := redisClientA.Ping(ctx).Err(); err != nil {
 		t.Fatalf("redis not ready: %v", err)
 	}
 
 	hubA := NewHub()
 	hubB := NewHub()
 	hubC := NewHub()
+
 	go hubA.Run()
 	go hubB.Run()
 	go hubC.Run()
-	defer func() {
+
+	t.Cleanup(func() {
 		hubA.Stop()
 		<-hubA.Done()
 		hubB.Stop()
 		<-hubB.Done()
 		hubC.Stop()
 		<-hubC.Done()
-	}()
+	})
 
-	pubA := NewRedisPublisher(clientA)
-	pubB := NewRedisPublisher(clientB)
-	pubC := NewRedisPublisher(clientC)
+	busA := NewRedisMessageBus(redisClientA)
+	busB := NewRedisMessageBus(redisClientB)
+	busC := NewRedisMessageBus(redisClientC)
 
-	subCtxA, cancelA := context.WithCancel(ctx)
-	subCtxB, cancelB := context.WithCancel(ctx)
-	subCtxC, cancelC := context.WithCancel(ctx)
-	defer cancelA()
-	defer cancelB()
-	defer cancelC()
+	subA, err := busA.Subscribe(ctx, hubA)
+	if err != nil {
+		t.Fatalf("busA subscribe error: %v", err)
+	}
 
-	readyA := make(chan struct{})
-	readyB := make(chan struct{})
-	readyC := make(chan struct{})
+	subB, err := busB.Subscribe(ctx, hubB)
+	if err != nil {
+		subA.Cancel()
+		<-subA.Done()
+		t.Fatalf("busB subscribe error: %v", err)
+	}
 
-	go func() {
-		if err := pubA.Subscribe(subCtxA, hubA); err != nil {
-			t.Errorf("pubA subscribe error: %v", err)
+	subC, err := busC.Subscribe(ctx, hubC)
+	if err != nil {
+		subA.Cancel()
+		<-subA.Done()
+		subB.Cancel()
+		<-subB.Done()
+		t.Fatalf("busC subscribe error: %v", err)
+	}
+
+	t.Cleanup(func() {
+		subA.Cancel()
+		<-subA.Done()
+		subB.Cancel()
+		<-subB.Done()
+		subC.Cancel()
+		<-subC.Done()
+	})
+
+	waitForReady := func(name string, sub *Subscription) {
+		t.Helper()
+
+		select {
+		case <-sub.Ready():
+		case <-sub.Done():
+			t.Fatalf("%s terminated before becoming ready: %v", name, sub.Err())
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for %s: %v", name, ctx.Err())
 		}
-		close(readyA)
-	}()
-
-	go func() {
-		if err := pubB.Subscribe(subCtxB, hubB); err != nil {
-			t.Errorf("pubB subscribe error: %v", err)
-		}
-		close(readyB)
-	}()
-
-	go func() {
-		if err := pubC.Subscribe(subCtxC, hubC); err != nil {
-			t.Errorf("pubC subscribe error: %v", err)
-		}
-		close(readyC)
-	}()
-
-	select {
-	case <-readyA:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubA")
-	}
-	select {
-	case <-readyB:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubB")
-	}
-	select {
-	case <-readyC:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for pubC")
 	}
 
-	time.Sleep(200 * time.Millisecond)
+	waitForReady("subA", subA)
+	waitForReady("subB", subB)
+	waitForReady("subC", subC)
 
-	eventChB := make(chan *domain.MessageEvent, 10)
-	eventChC := make(chan *domain.MessageEvent, 10)
+	targetConversation := uuid.New()
+	unrelatedConversation := uuid.New()
 
-	hubB.broadcastHook = func(msg *domain.MessageEvent) {
-		eventChB <- msg
-	}
-	hubC.broadcastHook = func(msg *domain.MessageEvent) {
-		eventChC <- msg
-	}
+	clientB := NewClient(nil, uuid.New(), "userB")
+	clientC := NewClient(nil, uuid.New(), "userC")
 
-	// Publish to a conversation
-	convID := uuid.New()
+	// Client B subscribes to the target conversation.
+	hubB.Subscribe(
+		clientB,
+		domain.ConversationTypeDM,
+		targetConversation,
+	)
+
+	// Client C subscribes to a different conversation.
+	hubC.Subscribe(
+		clientC,
+		domain.ConversationTypeDM,
+		unrelatedConversation,
+	)
+
+	// Consume subscription acknowledgements.
+	<-clientB.Send()
+	<-clientC.Send()
 
 	event := &domain.MessageEvent{
 		Type:             "message",
 		ID:               uuid.New().String(),
 		SenderID:         uuid.New(),
 		SenderUsername:   "userA",
-		ConversationID:   convID,
+		ConversationID:   targetConversation,
 		ConversationType: domain.ConversationTypeDM,
 		Content:          "Private message",
 		CreatedAt:        time.Now(),
 		ClientMsgID:      uuid.New().String(),
 	}
 
-	if _, err := pubA.Publish(ctx, event); err != nil {
+	if err := busA.Publish(ctx, event); err != nil {
 		t.Fatalf("publish error: %v", err)
 	}
 
-	// B should receive (via Redis round-trip)
+	// Client B must receive the event.
 	select {
-	case <-eventChB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Instance B did not receive event")
+	case payload := <-clientB.Send():
+		var received domain.MessageEvent
+		if err := json.Unmarshal(payload, &received); err != nil {
+			t.Fatalf("failed to decode received event: %v", err)
+		}
+
+		if received.ID != event.ID {
+			t.Fatalf("wrong event received: got %q, want %q",
+				received.ID, event.ID)
+		}
+
+	case <-ctx.Done():
+		t.Fatal("subscribed client B did not receive event")
 	}
 
-	// C should also receive since all hubs subscribe to "relay:*"
-	// The Hub filters based on client subscriptions, not at Redis level
+	// Client C must not receive the event.
 	select {
-	case <-eventChC:
-		t.Log("Instance C also received event (expected - Hub filters by client subscription)")
+	case payload := <-clientC.Send():
+		t.Fatalf("unsubscribed client C received unexpected message: %s", payload)
+
 	case <-time.After(500 * time.Millisecond):
-		t.Log("Instance C did not receive event directly")
+		// Expected: Hub C filtered out the event.
 	}
 }
