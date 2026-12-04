@@ -14,6 +14,8 @@ import (
 	"chat-v2/internal/domain"
 )
 
+// TestRedisMessageBus_ConcurrentPublishing verifies that two instances can publish events concurrently
+// and that all events are received exactly once by both instances.
 func TestRedisMessageBus_ConcurrentPublishing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -76,6 +78,7 @@ func TestRedisMessageBus_ConcurrentPublishing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("busA subscribe error: %v", err)
 	}
+	busA.Start(hubA, subA)
 	t.Cleanup(func() {
 		subA.Cancel()
 		<-subA.Done()
@@ -85,6 +88,7 @@ func TestRedisMessageBus_ConcurrentPublishing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("busB subscribe error: %v", err)
 	}
+	busB.Start(hubB, subB)
 	t.Cleanup(func() {
 		subB.Cancel()
 		<-subB.Done()
@@ -274,6 +278,7 @@ func TestRedisMessageBus_LargePayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("busA subscribe error: %v", err)
 	}
+	busA.Start(hubA, subA)
 
 	subB, err := busB.Subscribe(ctx, hubB)
 	if err != nil {
@@ -281,6 +286,7 @@ func TestRedisMessageBus_LargePayload(t *testing.T) {
 		<-subA.Done()
 		t.Fatalf("busB subscribe error: %v", err)
 	}
+	busB.Start(hubB, subB)
 
 	t.Cleanup(func() {
 		subA.Cancel()
@@ -404,6 +410,7 @@ func TestRedisMessageBus_UnrelatedClients(t *testing.T) {
 	if err != nil {
 		t.Fatalf("busA subscribe error: %v", err)
 	}
+	busA.Start(hubA, subA)
 
 	subB, err := busB.Subscribe(ctx, hubB)
 	if err != nil {
@@ -411,6 +418,7 @@ func TestRedisMessageBus_UnrelatedClients(t *testing.T) {
 		<-subA.Done()
 		t.Fatalf("busB subscribe error: %v", err)
 	}
+	busB.Start(hubB, subB)
 
 	subC, err := busC.Subscribe(ctx, hubC)
 	if err != nil {
@@ -420,6 +428,7 @@ func TestRedisMessageBus_UnrelatedClients(t *testing.T) {
 		<-subB.Done()
 		t.Fatalf("busC subscribe error: %v", err)
 	}
+	busC.Start(hubC, subC)
 
 	t.Cleanup(func() {
 		subA.Cancel()

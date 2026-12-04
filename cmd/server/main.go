@@ -108,6 +108,8 @@ func main() {
 			logger.Warn("Redis subscription init failed, using local", "error", err)
 			publisher = realtime.NewLocalPublisher(hub)
 		} else {
+			// Start the subscriber
+			bus.Start(hub, sub)
 			// Wait for subscription readiness with timeout
 			select {
 			case <-sub.Ready():
@@ -132,7 +134,7 @@ func main() {
 
 	// Init handlers
 	userHandler := user.NewHandler(userRepo, jwtMaker)
-	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, publisher, cfg.WSAllowedOrigins)
+	wsHandler := realtime.NewHandler(hub, userRepo, dmRepo, groupRepo, cachedMsgService, presenceStore, cfg.WSAllowedOrigins)
 
 	// DM / Group handlers
 	dmHandler := dm.NewHandler(dmRepo, msgRepo)

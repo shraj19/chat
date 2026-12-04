@@ -42,10 +42,12 @@ func TestRedisMessageBus_SubscriptionCancellation(t *testing.T) {
         <-hub.Done()
     }()
 
-    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    bus := NewRedisMessageBus(client)
+    sub, err := bus.Subscribe(ctx, hub)
     if err != nil {
         t.Fatalf("subscribe: %v", err)
     }
+    bus.Start(hub, sub)
     t.Cleanup(func() {
         sub.Cancel()
         <-sub.Done()
@@ -126,10 +128,12 @@ func TestRedisMessageBus_SubscriptionFailureAtStartup(t *testing.T) {
         <-hub.Done()
     }()
 
-    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    bus := NewRedisMessageBus(client)
+    sub, err := bus.Subscribe(ctx, hub)
     if err != nil {
         t.Fatalf("subscribe: %v", err)
     }
+    bus.Start(hub, sub)
 
     select {
     case <-sub.Done():
@@ -182,10 +186,12 @@ func TestRedisMessageBus_MalformedPayload(t *testing.T) {
         <-hub.Done()
     }()
 
-    sub, err := NewRedisMessageBus(client).Subscribe(ctx, hub)
+    bus := NewRedisMessageBus(client)
+    sub, err := bus.Subscribe(ctx, hub)
     if err != nil {
         t.Fatalf("subscribe: %v", err)
     }
+    bus.Start(hub, sub)
     t.Cleanup(func() {
         sub.Cancel()
         <-sub.Done()

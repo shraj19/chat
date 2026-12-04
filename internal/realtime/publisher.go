@@ -12,10 +12,10 @@ import (
 )
 
 var (
-	ErrRedisClientNotInitialized = errors.New("redis client not initialized")
-	ErrUnexpectedRedisSubscriptionConfirmation = errors.New("unexpected redis subscription confirmation")
-	ErrNilMessageEvent           = errors.New("message event is nil")
-	ErrPubSubChannelClosed = errors.New("Redis pub/sub channel closed")
+	ErrRedisClientNotInitialized                = errors.New("redis client not initialized")
+	ErrUnexpectedRedisSubscriptionConfirmation  = errors.New("unexpected redis subscription confirmation")
+	ErrNilMessageEvent                          = errors.New("message event is nil")
+	ErrPubSubChannelClosed                      = errors.New("Redis pub/sub channel closed")
 )
 
 type LocalPublisher struct {
@@ -37,17 +37,19 @@ func (p *LocalPublisher) Publish(ctx context.Context, msg *domain.MessageEvent) 
 type Subscription struct {
 	ready     chan struct{}
 	done      chan struct{}
-	
-	mu sync.Mutex
-	err error
-
+	ctx       context.Context
 	cancel    context.CancelFunc
+
+	mu        sync.RWMutex
+	err       error
+	startOnce sync.Once
 }
 
-func newSubscription(cancel context.CancelFunc) *Subscription {
+func newSubscription(ctx context.Context, cancel context.CancelFunc) *Subscription {
 	return &Subscription{
 		ready:  make(chan struct{}),
 		done:   make(chan struct{}),
+		ctx:    ctx,
 		cancel: cancel,
 	}
 }
@@ -67,8 +69,8 @@ func (s *Subscription) Done() <-chan struct{} {
 }
 
 func (s *Subscription) Err() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.err
 }
 
@@ -83,6 +85,7 @@ func (s *Subscription) Cancel() {
 		s.cancel()
 	}
 }
+
 type RedisMessageBus struct {
 	client *goredis.Client
 }
@@ -112,7 +115,8 @@ func (b *RedisMessageBus) Publish(ctx context.Context, msg *domain.MessageEvent)
 	return nil
 }
 
-
+// Subscribe creates a new subscription to the Redis message bus for the given hub.
+// It returns a Subscription object that can be used to manage the subscription lifecycle.
 func (b *RedisMessageBus) Subscribe(
 	parentCtx context.Context,
 	hub *Hub,
@@ -122,24 +126,30 @@ func (b *RedisMessageBus) Subscribe(
 	}
 
 	ctx, cancel := context.WithCancel(parentCtx)
-	sub := newSubscription(cancel)
-
-	// Start the subscriber in a separate goroutine
-	go b.runSubscriber(ctx, hub, sub)
+	sub := newSubscription(ctx, cancel)
 
 	return sub, nil
 }
 
+// Start launches the subscriber goroutine. It is safe to call multiple times;
+// only the first call will start the goroutine.
+func (b *RedisMessageBus) Start(hub *Hub, sub *Subscription) {
+	sub.startOnce.Do(func() {
+		go b.runSubscriber(sub.ctx, hub, sub)
+	})
+}
+
 // runSubscriber handles the subscription to Redis and broadcasts messages to the hub.
 func (b *RedisMessageBus) runSubscriber(
-	ctx context.Context, 
-	hub *Hub, 
+	ctx context.Context,
+	hub *Hub,
 	sub *Subscription,
 ) {
 	// Ensure that the done channel is closed when the function exits
 	defer close(sub.done)
 
 	redisSub := b.client.PSubscribe(ctx, "relay:*")
+	defer redisSub.Close()
 
 	// Wait for the subscription confirmation from Redis
 	confirmation, err := redisSub.Receive(ctx)
@@ -163,7 +173,7 @@ func (b *RedisMessageBus) runSubscriber(
 	// Start receiving messages from Redis
 	for {
 		select {
-			// Recieved a context cancellation signal, exit the loop
+			// Received a context cancellation signal, exit the loop
 			case <-ctx.Done():
 				return
 

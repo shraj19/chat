@@ -93,6 +93,7 @@ func TestRedisMessageBus_CrossInstanceDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("busA subscribe error: %v", err)
 	}
+	busA.Start(hubA, subA)
 
 	subB, err := busB.Subscribe(ctx, hubB)
 	if err != nil {
@@ -100,6 +101,7 @@ func TestRedisMessageBus_CrossInstanceDelivery(t *testing.T) {
 		<-subA.Done()
 		t.Fatalf("busB subscribe error: %v", err)
 	}
+	busB.Start(hubB, subB)
 
 	t.Cleanup(func() {
 		subA.Cancel()

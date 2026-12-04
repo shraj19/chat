@@ -44,7 +44,6 @@ type Handler struct {
 	groupRepo  *group.Repository
 	msgService *message.CachedService
 	presence   *redis.PresenceStore
-	publisher  domain.EventPublisher
 	upgrader   websocket.Upgrader
 }
 
@@ -56,7 +55,6 @@ func NewHandler(
 	groupRepo *group.Repository,
 	msgService *message.CachedService,
 	presence *redis.PresenceStore,
-	publisher domain.EventPublisher,
 	allowedOrigins []string,
 ) *Handler {
 	return &Handler{
@@ -66,7 +64,6 @@ func NewHandler(
 		groupRepo:  groupRepo,
 		msgService: msgService,
 		presence:   presence,
-		publisher:  publisher,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				origin := r.Header.Get("Origin")
@@ -277,6 +274,7 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 			client.Username(),
 			msg.ClientMsgID,
 		)
+		_ = event // event is not used here, but could be logged or processed further if needed
 		if err != nil {
 			switch {
 			case errors.Is(err, message.ErrHashMismatch):
@@ -318,26 +316,9 @@ func (h *Handler) handleMessage(ctx context.Context, client *Client, data []byte
 			return
 		}
 
-		// On successful send or idempotent duplicate, echo the event back to the sender.
-		// The publisher handles cross-instance delivery; local echo is always done here
-		// since the sender is connected to this instance.
-		if event != nil {
-			if err := h.publisher.Publish(ctx, event); err != nil {
-				logger.Error("Failed to publish message event", "error", err, "event_id", event.ID)
-			}
-			resp, _ := json.Marshal(map[string]any{
-				"type":              "message",
-				"id":                event.ID,
-				"sender_id":         event.SenderID,
-				"sender_username":   event.SenderUsername,
-				"conversation_id":   event.ConversationID,
-				"conversation_type": event.ConversationType,
-				"content":           event.Content,
-				"created_at":        event.CreatedAt,
-				"client_id":         event.ClientMsgID,
-			})
-			client.SendMessage(resp)
-		}
+		// Event is published by MessageService after persistence.
+		// The sender and other subscribers receive it via the normal Hub delivery path
+		// (LocalPublisher broadcasts directly; RedisMessageBus delivers via Redis round-trip).
 
 	case "subscribe":
 		if h.isAuthorized(ctx, msg.ConversationType, msg.ConversationID, client.UserID()) {

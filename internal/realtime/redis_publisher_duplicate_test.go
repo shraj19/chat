@@ -61,6 +61,7 @@ func TestRedisMessageBus_DuplicateDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("subscribe error: %v", err)
 	}
+	bus.Start(hub, sub)
 
 	t.Cleanup(func() {
 		sub.Cancel()

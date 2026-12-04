@@ -59,11 +59,15 @@ func TestRedisMessageBus_ConversationIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("subscribe A: %v", err)
 	}
+	// Start the subscription for busA after successful subscription creation
+	busA.Start(hubA, subA)
 
 	subB, err := busB.Subscribe(ctx, hubB)
 	if err != nil {
 		t.Fatalf("subscribe B: %v", err)
 	}
+	// Start the subscription for busB after successful subscription creation
+	busB.Start(hubB, subB)
 
 	t.Cleanup(func() {
 		subA.Cancel()
