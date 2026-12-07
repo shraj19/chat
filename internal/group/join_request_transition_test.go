@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"chat-v2/internal/domain/ent/groupjoinrequest"
@@ -165,5 +166,57 @@ func TestApproveJoinRequest_NotPendingRejected(t *testing.T) {
 	// Approving a non-pending request must fail.
 	if _, err := repo.ApproveJoinRequest(ctx, grp.ID, jr.ID, owner.ID); !errors.Is(err, ErrJoinRequestNotPending) {
 		t.Errorf("ApproveJoinRequest on rejected = %v, want ErrJoinRequestNotPending", err)
+	}
+}
+
+func TestConcurrentApproveJoinRequest_OnlyOneSucceeds(t *testing.T) {
+	repo, client := setupRepo(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+	requester := createTestUser(t, client, "req")
+
+	grp, _, err := repo.GetOrCreateGroup(ctx, "Concurrent Approve", "", owner.ID, "private")
+	if err != nil {
+		t.Fatalf("GetOrCreateGroup failed: %v", err)
+	}
+
+	jr, err := repo.RequestJoin(ctx, grp.ID, requester.ID)
+	if err != nil {
+		t.Fatalf("RequestJoin failed: %v", err)
+	}
+
+	const n = 10
+	results := make(chan error, n)
+	var wg sync.WaitGroup
+
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := repo.ApproveJoinRequest(ctx, grp.ID, jr.ID, owner.ID)
+			results <- err
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	successCount := 0
+	for err := range results {
+		if err == nil {
+			successCount++
+		} else if !errors.Is(err, ErrJoinRequestNotPending) {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+
+	if successCount != 1 {
+		t.Errorf("expected exactly 1 successful approve from %d concurrent requests, got %d", n, successCount)
+	}
+
+	// Verify requester is a member.
+	isMember, err := repo.IsMember(ctx, grp.ID, requester.ID)
+	if err != nil || !isMember {
+		t.Errorf("IsMember after concurrent approve = %v (err=%v), want true", isMember, err)
 	}
 }

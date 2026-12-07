@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -451,5 +452,71 @@ func TestDeleteGroup(t *testing.T) {
 	members, _ := repo.GetMembers(ctx, grp.ID)
 	if len(members) != 0 {
 		t.Errorf("expected 0 remaining members, got %d", len(members))
+	}
+}
+
+func TestConcurrentGetOrCreateGroup_OnlyOneCreated(t *testing.T) {
+	repo, client := setupRepo(t)
+	ctx := context.Background()
+
+	owner := createTestUser(t, client, "owner")
+
+	const n = 10
+	type result struct {
+		groupID uuid.UUID
+		created bool
+		err     error
+	}
+	results := make(chan result, n)
+	var wg sync.WaitGroup
+
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			grp, created, err := repo.GetOrCreateGroup(ctx, "Concurrent Group", "desc", owner.ID, group.TypePrivate)
+			results <- result{groupID: grp.ID, created: created, err: err}
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	createdCount := 0
+	var groupID uuid.UUID
+	for r := range results {
+		if r.err != nil {
+			t.Errorf("GetOrCreateGroup error: %v", r.err)
+			continue
+		}
+		if r.created {
+			createdCount++
+			groupID = r.groupID
+		}
+	}
+
+	if createdCount != 1 {
+		t.Errorf("expected exactly 1 created group from %d concurrent requests, got %d", n, createdCount)
+	}
+
+	// Verify all goroutines got the same group ID.
+	for r := range results {
+		if r.groupID != groupID {
+			t.Errorf("expected same group ID %s, got %s", groupID, r.groupID)
+		}
+	}
+
+	// Verify owner is a member.
+	isMember, err := repo.IsMember(ctx, groupID, owner.ID)
+	if err != nil || !isMember {
+		t.Errorf("IsMember after concurrent create = %v (err=%v), want true", isMember, err)
+	}
+
+	// Verify only one owner membership exists.
+	members, err := repo.GetMembers(ctx, groupID)
+	if err != nil {
+		t.Fatalf("GetMembers failed: %v", err)
+	}
+	if len(members) != 1 {
+		t.Errorf("expected 1 member (owner), got %d", len(members))
 	}
 }

@@ -25,10 +25,11 @@ type Hub struct {
 	clientSubscriptions     map[*Client]map[ChannelKey]struct{}
 
 	register    chan *Client
-	unregister  chan *Client
+	unregister  chan unregisterRequest
 	subscribe   chan subscriptionRequest
 	unsubscribe chan subscriptionRequest
 	broadcast   chan broadcastRequest
+	statsReq    chan chan HubStats
 
 	stop chan struct{}
 	done chan struct{}
@@ -47,9 +48,25 @@ type subscriptionRequest struct {
 	done   chan struct{}
 }
 
+type unregisterRequest struct {
+	client *Client
+	done   chan struct{}
+}
+
 type broadcastRequest struct {
 	message []byte
 	key     ChannelKey
+}
+
+// HubStats is a point-in-time health snapshot of the Hub. It is safe to read
+// concurrently and is the canonical source for hub health/observability.
+type HubStats struct {
+	// ActiveConnections is the number of currently registered clients.
+	ActiveConnections int
+	// ActiveChannels is the number of channels with at least one subscriber.
+	ActiveChannels int
+	// TotalSubscriptions is the sum of subscriptions across all clients.
+	TotalSubscriptions int
 }
 
 func NewHub() *Hub {
@@ -58,10 +75,11 @@ func NewHub() *Hub {
 		conversationSubscribers: make(map[ChannelKey]map[*Client]struct{}),
 		clientSubscriptions:     make(map[*Client]map[ChannelKey]struct{}),
 		register:                make(chan *Client),
-		unregister:              make(chan *Client),
+		unregister:              make(chan unregisterRequest),
 		subscribe:               make(chan subscriptionRequest),
 		unsubscribe:             make(chan subscriptionRequest),
 		broadcast:               make(chan broadcastRequest),
+		statsReq:                make(chan chan HubStats),
 		stop:                    make(chan struct{}),
 		done:                    make(chan struct{}),
 		checkIdleClients:        make(chan struct{}),
@@ -78,8 +96,9 @@ func (h *Hub) Run() {
 		case client := <-h.register:
 			h.clients[client] = struct{}{}
 
-		case client := <-h.unregister:
-			h.handleUnregister(client)
+		case req := <-h.unregister:
+			h.handleUnregister(req.client)
+			close(req.done)
 
 		case req := <-h.subscribe:
 			h.handleSubscribe(req)
@@ -89,6 +108,9 @@ func (h *Hub) Run() {
 
 		case req := <-h.broadcast:
 			h.handleBroadcast(req)
+
+		case resp := <-h.statsReq:
+			resp <- h.snapshot()
 
 		case <-h.checkIdleClients:
 			now := time.Now()
@@ -284,8 +306,10 @@ func (h *Hub) Register(client *Client) {
 // Unregister removes a client from the Hub, stopping it from receiving messages.
 // Returns immediately if the Hub is shutting down.
 func (h *Hub) Unregister(client *Client) {
+	done := make(chan struct{})
 	select {
-	case h.unregister <- client:
+	case h.unregister <- unregisterRequest{client: client, done: done}:
+		<-done
 	case <-h.stop:
 		// Hub is shutting down, ensure the client is closed.
 		client.Close()
@@ -299,6 +323,34 @@ func (h *Hub) Stop() {
 
 // Done returns a channel that is closed when the Hub has finished processing all requests.
 func (h *Hub) Done() <-chan struct{} { return h.done }
+
+// snapshot computes a health snapshot. It must be called from the Run goroutine.
+func (h *Hub) snapshot() HubStats {
+	stats := HubStats{
+		ActiveConnections: len(h.clients),
+		ActiveChannels:    len(h.conversationSubscribers),
+	}
+	for _, subs := range h.clientSubscriptions {
+		stats.TotalSubscriptions += len(subs)
+	}
+	return stats
+}
+
+// Stats returns a point-in-time health snapshot of the Hub. Safe for concurrent use.
+func (h *Hub) Stats() HubStats {
+	resp := make(chan HubStats, 1)
+	select {
+	case h.statsReq <- resp:
+		return <-resp
+	case <-h.stop:
+		return HubStats{}
+	}
+}
+
+// ClientCount returns the number of currently registered clients. Safe for concurrent use.
+func (h *Hub) ClientCount() int {
+	return h.Stats().ActiveConnections
+}
 
 // StartIdleChecker starts a goroutine that periodically checks for idle clients.
 func (h *Hub) StartIdleChecker(idleTimeout, checkInterval time.Duration) {
